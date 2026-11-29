@@ -399,7 +399,21 @@ export function SuperAdminPanels({ dict }: { dict: Dictionary }) {
               }),
             };
           }
-          return parsed;
+          if ("error" in parsed) return parsed;
+          const { skippedRows } = parsed;
+          if (skippedRows.length === 0) return parsed;
+          const MAX_LISTED = 30;
+          const listed = skippedRows.slice(0, MAX_LISTED).join(", ");
+          return {
+            rows: parsed.rows,
+            notices: [
+              t(dict.superAdmin.uploadSkippedNoDescription, {
+                count: skippedRows.length,
+                rows:
+                  skippedRows.length > MAX_LISTED ? `${listed}, …` : listed,
+              }),
+            ],
+          };
         }}
         previewAsync={previewRows}
         onClose={() => setUploadOpen(false)}

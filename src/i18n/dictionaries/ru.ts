@@ -97,6 +97,7 @@ export const ru: Dictionary = {
     uploadInvalid: "Не удалось прочитать файл. Используйте шаблон CSV или Excel.",
     uploadMissingDescription:
       "Не найден столбец описания (תיאור). Используйте шаблон или экспорт Visitt.",
+    uploadSkippedNoDescription: "{count} заявок без описания не будут загружены (строки: {rows}).",
     uploadInvalidRow: "В некоторых строках отсутствует описание.",
     uploadPreviewCreate: "Будет создано: {description}",
     uploadSuccess: "Импортировано заявок: {count}",

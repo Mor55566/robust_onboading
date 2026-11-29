@@ -293,4 +293,20 @@ describe("tasks CSV import", () => {
     assert.ok(!("error" in parsed));
     assert.equal(parsed.rows[0]?.messages, null);
   });
+
+  it("skips rows without a description and reports their row numbers", () => {
+    const parsed = parseTasksImportContent(
+      "תיאור,מספר קריאה\nנזילה,1\n,2\nתאורה,3\n  ,4",
+      "t.csv",
+    );
+    assert.ok(!("error" in parsed), JSON.stringify(parsed));
+    assert.deepEqual(parsed.rows.map((row) => row.callNumber), ["1", "3"]);
+    assert.deepEqual(parsed.skippedRows, [3, 5]);
+  });
+
+  it("fails when no row has a description", () => {
+    const parsed = parseTasksImportContent("תיאור,מספר קריאה\n,1", "t.csv");
+    assert.ok("error" in parsed);
+    assert.equal(parsed.error, "invalidRow");
+  });
 });

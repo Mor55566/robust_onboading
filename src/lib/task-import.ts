@@ -178,7 +178,13 @@ function rowToCells(row: Omit<TaskImportRow, "rowNumber">): string[] {
 export function parseTasksImportContent(
   content: string,
   fileName: string,
-): { rows: TaskImportRow[] } | { error: ImportParseError; message?: string } {
+):
+  | {
+      rows: TaskImportRow[];
+      /** File rows (header = 1) left out because their description is empty. */
+      skippedRows: number[];
+    }
+  | { error: ImportParseError; message?: string } {
   const raw = parseRawRows(content, fileName);
   if ("error" in raw) return raw;
 
@@ -272,6 +278,7 @@ export function parseTasksImportContent(
   ]);
 
   const rows: TaskImportRow[] = [];
+  const skippedRows: number[] = [];
   for (let i = 1; i < raw.rows.length; i += 1) {
     const cells = raw.rows[i]!;
     if (cells.every((cell) => !cell.trim())) continue;
@@ -279,10 +286,9 @@ export function parseTasksImportContent(
     const rowNumber = i + 1;
     const description = (cells[descriptionIndex] ?? "").trim();
     if (!description) {
-      return {
-        error: "invalidRow",
-        message: `__row__:${rowNumber}`,
-      };
+      // A ticket needs a description: leave the row out, keep the rest.
+      skippedRows.push(rowNumber);
+      continue;
     }
 
     const urgencyRaw =
@@ -337,8 +343,12 @@ export function parseTasksImportContent(
     });
   }
 
-  if (rows.length === 0) return { error: "empty" };
-  return { rows };
+  if (rows.length === 0) {
+    return skippedRows.length > 0
+      ? { error: "invalidRow", message: `__row__:${skippedRows[0]}` }
+      : { error: "empty" };
+  }
+  return { rows, skippedRows };
 }
 
 const MESSAGE_HEADER =

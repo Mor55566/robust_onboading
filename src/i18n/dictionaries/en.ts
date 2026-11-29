@@ -95,6 +95,7 @@ export const en = {
     uploadInvalid: "Could not read this file. Use the CSV or Excel template.",
     uploadMissingDescription:
       "Could not find a description column (תיאור). Use the template or a Visitt export.",
+    uploadSkippedNoDescription: "{count} tickets without a description will not be uploaded (rows: {rows}).",
     uploadInvalidRow: "Some rows are missing a description.",
     uploadPreviewCreate: "Will create: {description}",
     uploadSuccess: "Imported {count} tasks",

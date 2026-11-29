@@ -97,6 +97,7 @@ export const he: Dictionary = {
     uploadInvalid: "לא ניתן לקרוא את הקובץ. השתמשו בתבנית CSV או Excel.",
     uploadMissingDescription:
       "לא נמצאה עמודת תיאור. השתמשו בתבנית או בייצוא Visitt.",
+    uploadSkippedNoDescription: "{count} קריאות ללא תיאור לא יועלו (שורות: {rows}).",
     uploadInvalidRow: "בחלק מהשורות חסר תיאור.",
     uploadPreviewCreate: "ייווצר: {description}",
     uploadSuccess: "יובאו {count} קריאות",

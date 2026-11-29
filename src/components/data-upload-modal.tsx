@@ -83,7 +83,11 @@ export function DataUploadModal<T>({
     content: string,
     fileName: string,
   ) =>
-    | { rows: T[] }
+    | {
+        rows: T[];
+        /** Shown above the preview, e.g. rows the parser left out. */
+        notices?: string[];
+      }
     | { error: ImportParseError; message?: string };
   preview?: (rows: T[]) => ImportPreviewRow[];
   previewAsync?: (
@@ -112,6 +116,7 @@ export function DataUploadModal<T>({
     succeeded: number;
   } | null>(null);
   const [parsedRows, setParsedRows] = useState<T[] | null>(null);
+  const [parseNotices, setParseNotices] = useState<string[]>([]);
   const [previewRows, setPreviewRows] = useState<ImportPreviewRow[] | null>(
     null,
   );
@@ -181,6 +186,7 @@ export function DataUploadModal<T>({
     setFileContent(null);
     setFailureResult(null);
     setParsedRows(null);
+    setParseNotices([]);
     setPreviewRows(null);
     setError(null);
     setIsReading(false);
@@ -237,6 +243,7 @@ export function DataUploadModal<T>({
     setSelectedFile(null);
     setFileContent(null);
     setParsedRows(null);
+    setParseNotices([]);
     setPreviewRows(null);
     setError(null);
     setConfirmingSkip(false);
@@ -248,6 +255,7 @@ export function DataUploadModal<T>({
     setSelectedFile(file);
     setFileContent(null);
     setParsedRows(null);
+    setParseNotices([]);
     setPreviewRows(null);
     setError(null);
     setConfirmingSkip(false);
@@ -286,6 +294,7 @@ export function DataUploadModal<T>({
         return;
       }
       setParsedRows(parsed.rows);
+      setParseNotices(parsed.notices ?? []);
       if (previewAsync) {
         const previewResult = await previewAsync(parsed.rows);
         if ("error" in previewResult) {
@@ -436,6 +445,11 @@ export function DataUploadModal<T>({
 
           {hasPreview ? (
             <div className="space-y-3">
+              {parseNotices.map((notice) => (
+                <p key={notice} className="banner-error" role="status">
+                  {notice}
+                </p>
+              ))}
               <div className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: "color-mix(in srgb, var(--brand) 30%, transparent)", background: "var(--brand-soft)", color: "var(--brand-hover)" }}>
                 <p className="font-medium">{dict.admin.uploadPreviewTitle}</p>
                 <p className="mt-0.5">
