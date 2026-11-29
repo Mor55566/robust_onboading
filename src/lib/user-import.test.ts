@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseUsersImportContent } from "@/lib/user-import";
+import { isAdminSourceRole, parseUsersImportContent } from "@/lib/user-import";
 
 test("parses the default Hebrew users CSV", () => {
   const csv = "מזהה,שם,אימייל,מספר טלפון,תפקיד,תיאור תפקיד\nvisitt-user-17,ישראל ישראלי,israel@example.com,501234567,מנהל נכס,101";
@@ -36,4 +36,13 @@ test("returns empty when every row has no email", () => {
   const csv = "מזהה,שם,אימייל,תפקיד\nuser-without-email,ללא אימייל,,משתמש";
   const result = parseUsersImportContent(csv, "users.csv");
   assert.deepEqual(result, { error: "empty" });
+});
+
+test("maps every manager role to admin", () => {
+  for (const role of ["מנהל", "מנהל נכס", "מנהל גלובלי", " מנהל  נכס "]) {
+    assert.equal(isAdminSourceRole(role), true, role);
+  }
+  for (const role of ["חבר צוות", "משתמש", ""]) {
+    assert.equal(isAdminSourceRole(role), false, role);
+  }
 });

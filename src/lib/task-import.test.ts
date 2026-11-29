@@ -5,6 +5,7 @@ import {
   parseTasksImportContent,
   parseChecklistItems,
   parseStatus,
+  parseTaskMessages,
   resolveTaskImportRows,
   splitUrls,
 } from "./task-import";
@@ -210,5 +211,86 @@ describe("tasks CSV import", () => {
     assert.equal(parsed.rows[0]?.callNumber, "254585");
     assert.equal(parsed.rows[1]?.status, "closed");
     assert.equal(parsed.rows[1]?.resolvedBy, "דני כהן");
+  });
+
+  it("parses Visitt messages, keeping multi-line text and the shared flag", () => {
+    const messages = parseTaskMessages(
+      [
+        "• [28/10/2026, 15:08] דורון כהן: לאחר בדיקה הניאגרה מזרימה מים בזרם חלש.",
+        "  בהמשך טיפול חטיב קבלן הבית ישלח הצעה מחיר לתיקון <shared>",
+        "• [1/11/2026, 16:13] דורון כהן: אילנית תבדוק הצעה מחיר לתיקון מקבלן נוסף",
+        "• [18/11/2026, 12:50] מקסים מרקוביץ: להמשך הטיפול הוזמן קבלן אינסטלציה חטיב <shared>",
+      ].join("\n"),
+    );
+    assert.equal(messages.length, 3);
+    assert.deepEqual(messages[0], {
+      author: "דורון כהן",
+      body: "לאחר בדיקה הניאגרה מזרימה מים בזרם חלש.\n  בהמשך טיפול חטיב קבלן הבית ישלח הצעה מחיר לתיקון",
+      createdAt: "2026-10-28T15:08:00+03:00",
+      visibleToResident: true,
+    });
+    assert.equal(messages[1]?.visibleToResident, false);
+    assert.equal(messages[2]?.author, "מקסים מרקוביץ");
+    assert.equal(messages[2]?.body, "להמשך הטיפול הוזמן קבלן אינסטלציה חטיב");
+    assert.equal(messages[2]?.visibleToResident, true);
+    assert.equal(messages[2]?.createdAt, "2026-11-18T12:50:00+03:00");
+  });
+
+  it("resolves message authors, prefixing unknown names", () => {
+    const resolved = resolveTaskImportRows({
+      rows: [
+        {
+          rowNumber: 2,
+          description: "x",
+          urgency: "medium",
+          status: "open",
+          createdAt: "2026-05-26T09:02:22+03:00",
+          dueAt: null,
+          building: "",
+          location: "",
+          category: "",
+          subcategory: "",
+          callNumber: "1",
+          reporter: "",
+          assignees: [],
+          imageUrls: [],
+          resolutionImageUrls: [],
+          resolution: "",
+          resolvedAt: null,
+          resolvedBy: "",
+          checklistItems: null,
+          messages: parseTaskMessages(
+            "• [24/6/2026, 6:40] רון גור (Visitt+): מה קורה עם זה? <shared>\n• [15/7/2026, 18:32] דורון כהן: בבדיקה",
+          ),
+        },
+      ],
+      buildings: [],
+      floorsByBuilding: new Map(),
+      areasByBuilding: new Map(),
+      users: [{ id: "u-doron", full_name: "דורון כהן", building_id: null }],
+      categories: [],
+      fallbackOpenedByUserId: "u-admin",
+    });
+    assert.ok(resolved.ok);
+    assert.deepEqual(resolved.rows[0]?.messages, [
+      {
+        userId: "u-admin",
+        body: "רון גור (Visitt+): מה קורה עם זה?",
+        createdAt: "2026-06-24T06:40:00+03:00",
+        visibleToResident: true,
+      },
+      {
+        userId: "u-doron",
+        body: "בבדיקה",
+        createdAt: "2026-07-15T18:32:00+03:00",
+        visibleToResident: false,
+      },
+    ]);
+  });
+
+  it("leaves messages null when the file has no messages column", () => {
+    const parsed = parseTasksImportContent("תיאור\nנזילה", "t.csv");
+    assert.ok(!("error" in parsed));
+    assert.equal(parsed.rows[0]?.messages, null);
   });
 });

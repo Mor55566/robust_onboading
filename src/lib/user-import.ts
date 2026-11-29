@@ -43,6 +43,13 @@ export function buildUsersExcelTemplate() {
   );
 }
 
+const ADMIN_SOURCE_ROLES = new Set(["מנהל", "מנהל נכס", "מנהל גלובלי", "admin", "manager"]);
+
+/** Every manager variant in the source system (מנהל, מנהל נכס, מנהל גלובלי) maps to a complex admin. */
+export function isAdminSourceRole(sourceRole: string): boolean {
+  return ADMIN_SOURCE_ROLES.has(sourceRole.trim().replace(/\s+/g, " ").toLocaleLowerCase());
+}
+
 /** Visitt's own staff accounts (e.g. support@visitt.io) come along in exports and must not be imported. */
 export function isVisittUser(row: Pick<UserImportRow, "email">): boolean {
   return row.email.toLocaleLowerCase().includes("visitt");

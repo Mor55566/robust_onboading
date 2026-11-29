@@ -17,6 +17,11 @@
   --danger-soft: #fef2f1;
   --success: #12805c;
   --success-soft: #ecfbf3;
+  /* Indigo for the admin pages (users & access, property settings), so they
+     read as separate from the orange onboarding steps. */
+  --admin: #4b5bd6;
+  --admin-strong: #3442a8;
+  --admin-soft: #eef0fd;
   --radius: 12px;
 }
 

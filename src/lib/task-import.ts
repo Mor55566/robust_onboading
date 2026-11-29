@@ -40,11 +40,21 @@ export const TASK_IMPORT_HEADERS = [
   "תאריך סגירה",
   'נסגר ע"י',
   "צ'קליסט",
+  "הודעות",
 ] as const;
 
 export type TaskImportChecklistItem = {
   label: string;
   isCompleted: boolean;
+};
+
+/** One message from Visitt's "הודעות" column. */
+export type TaskImportMessage = {
+  author: string;
+  body: string;
+  createdAt: string | null;
+  /** Marked `<shared>` in Visitt — the tenant can see it. */
+  visibleToResident: boolean;
 };
 
 export type TaskImportRow = {
@@ -69,6 +79,8 @@ export type TaskImportRow = {
   resolvedAt: string | null;
   resolvedBy: string;
   checklistItems: TaskImportChecklistItem[] | null;
+  /** Null when the file has no messages column — existing comments are left alone. */
+  messages?: TaskImportMessage[] | null;
 };
 
 const SAMPLE_ROWS: Omit<TaskImportRow, "rowNumber">[] = [
@@ -91,6 +103,14 @@ const SAMPLE_ROWS: Omit<TaskImportRow, "rowNumber">[] = [
     resolvedAt: null,
     resolvedBy: "",
     checklistItems: null,
+    messages: [
+      {
+        author: "",
+        body: "הוזמן קבלן אינסטלציה",
+        createdAt: "2026-08-02T09:10:00+03:00",
+        visibleToResident: true,
+      },
+    ],
   },
   {
     description: "גוף תאורה לא תקין לובי מעליות",
@@ -151,6 +171,7 @@ function rowToCells(row: Omit<TaskImportRow, "rowNumber">): string[] {
     row.resolvedAt ?? "",
     row.resolvedBy,
     row.checklistItems?.map((item) => `${item.label}:${item.isCompleted ? "Yes" : "No"}`).join(";") ?? "",
+    formatMessages(row.messages ?? []),
   ];
 }
 
@@ -244,6 +265,12 @@ export function parseTasksImportContent(
     "checklist",
   ]);
 
+  const messagesIndex = findHeaderIndex(header, [
+    "הודעות",
+    "messages",
+    "comments",
+  ]);
+
   const rows: TaskImportRow[] = [];
   for (let i = 1; i < raw.rows.length; i += 1) {
     const cells = raw.rows[i]!;
@@ -305,11 +332,82 @@ export function parseTasksImportContent(
         checklistIndex >= 0
           ? parseChecklistItems(cells[checklistIndex] ?? "")
           : null,
+      messages:
+        messagesIndex >= 0 ? parseTaskMessages(cells[messagesIndex] ?? "") : null,
     });
   }
 
   if (rows.length === 0) return { error: "empty" };
   return { rows };
+}
+
+const MESSAGE_HEADER =
+  /^\s*•?\s*\[(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2}),\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\]\s*([^:\n]+?)\s*:\s?(.*)$/;
+const SHARED_MARKER = /\s*<shared>\s*$/i;
+
+/**
+ * Parse Visitt's "הודעות" cell: one message per `• [D/M/YYYY, H:mm] name: text`
+ * line, where the text may run onto the following lines. A message ending in
+ * `<shared>` was visible to the tenant.
+ */
+export function parseTaskMessages(value: string): TaskImportMessage[] {
+  if (!value.trim()) return [];
+
+  const messages: { author: string; lines: string[]; createdAt: string | null }[] = [];
+  for (const line of value.split(/\r?\n/)) {
+    const header = line.match(MESSAGE_HEADER);
+    if (header) {
+      const [, day, month, year, hour, minute, second, author, text] = header;
+      const date = `${day}/${month}/${year} ${hour}:${minute}${second ? `:${second}` : ""}`;
+      messages.push({
+        author: author!.trim(),
+        lines: [text ?? ""],
+        createdAt: parseImportDate(date),
+      });
+    } else if (messages.length > 0) {
+      messages[messages.length - 1]!.lines.push(line);
+    } else if (line.trim()) {
+      // Free text without a Visitt header becomes one authorless message.
+      messages.push({ author: "", lines: [line], createdAt: null });
+    }
+  }
+
+  return messages
+    .map((message) => {
+      let body = message.lines.join("\n").trim();
+      const visibleToResident = SHARED_MARKER.test(body);
+      if (visibleToResident) body = body.replace(SHARED_MARKER, "").trim();
+      return {
+        author: message.author,
+        body,
+        createdAt: message.createdAt,
+        visibleToResident,
+      };
+    })
+    .filter((message) => message.body.length > 0);
+}
+
+function formatMessages(messages: TaskImportMessage[]): string {
+  return messages
+    .map((message) => {
+      const date = message.createdAt ? new Date(message.createdAt) : null;
+      const stamp = date
+        ? new Intl.DateTimeFormat("en-GB", {
+            timeZone: "Asia/Jerusalem",
+            day: "numeric",
+            month: "numeric",
+            year: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: false,
+          })
+            .format(date)
+            .replace(/(\d+)\/(\d+)\/(\d+),?\s*/, "$1/$2/$3, ")
+        : "";
+      const shared = message.visibleToResident ? " <shared>" : "";
+      return `• [${stamp}] ${message.author || "-"}: ${message.body}${shared}`;
+    })
+    .join("\n");
 }
 
 /** Parse `label:Yes;label:No`, preserving the source order. */
@@ -569,6 +667,17 @@ export type ResolvedTaskImportRow = {
   resolvedAt: string | null;
   resolvedByUserId: string | null;
   checklistItems: TaskImportChecklistItem[] | null;
+  /** Null when the file had no messages column. */
+  messages: ResolvedTaskImportMessage[] | null;
+};
+
+export type ResolvedTaskImportMessage = {
+  /** Matched author, or the importing user when the name isn't a known user. */
+  userId: string;
+  /** Body as stored: prefixed with the author's name when it wasn't matched. */
+  body: string;
+  createdAt: string | null;
+  visibleToResident: boolean;
 };
 
 export function resolveTaskImportRows(options: {
@@ -734,6 +843,25 @@ export function resolveTaskImportRows(options: {
       }
     }
 
+    const messages =
+      row.messages == null
+        ? null
+        : row.messages.map((message): ResolvedTaskImportMessage => {
+            const authorName = message.author.replace(/\([^)]*\)/g, "").trim();
+            const author = message.author
+              ? (pickUser(authorName) ?? pickUser(message.author))
+              : null;
+            return {
+              userId: author?.id ?? options.fallbackOpenedByUserId,
+              body:
+                author || !message.author
+                  ? message.body
+                  : `${message.author}: ${message.body}`,
+              createdAt: message.createdAt ?? row.createdAt,
+              visibleToResident: message.visibleToResident,
+            };
+          });
+
     resolved.push({
       rowNumber: row.rowNumber,
       description: row.description,
@@ -756,6 +884,7 @@ export function resolveTaskImportRows(options: {
       resolvedAt: row.resolvedAt,
       resolvedByUserId,
       checklistItems: row.checklistItems,
+      messages,
     });
   }
 

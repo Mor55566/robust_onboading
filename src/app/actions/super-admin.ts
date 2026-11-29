@@ -24,6 +24,7 @@ import {
 import {
   normalizeLookup,
   resolveTaskImportRows,
+  type ResolvedTaskImportMessage,
   type ResolvedTaskImportRow,
   type TaskImportBuilding,
   type TaskImportRow,
@@ -65,7 +66,7 @@ import {
   RESIDENT_ADMIN_ROLE,
   type ResidentUserImportRow,
 } from "@/lib/resident-user-import";
-import { isVisittUser, type UserImportRow } from "@/lib/user-import";
+import { isAdminSourceRole, isVisittUser, type UserImportRow } from "@/lib/user-import";
 import type { FloorImportRow } from "@/lib/data-import";
 import { importAreasAction } from "@/app/actions/admin-shared";
 import { syncTemplateChecklistsViaApi } from "@/lib/missions-cron";
@@ -1278,7 +1279,7 @@ export async function importUsersAction(
       return { error: dict.superAdmin.usersUploadConflict };
     }
     const userId = externalMatch ?? emailMatch ?? randomUUID();
-    const permissionRole = row.sourceRole === "מנהל נכס" ? "admin" : "user";
+    const permissionRole = isAdminSourceRole(row.sourceRole) ? "admin" : "user";
     if (externalMatch || emailMatch) {
       queries.push(usersSql`
         UPDATE users
@@ -1642,6 +1643,13 @@ function describeDbError(error: unknown): string {
   return String(error);
 }
 
+/** Identifies a comment by its text and minute, the precision Visitt exports. */
+function commentKey(body: string, createdAt: string | Date | null): string {
+  const time = createdAt ? new Date(createdAt).getTime() : NaN;
+  const minute = Number.isNaN(time) ? "" : String(Math.floor(time / 60_000));
+  return `${body.trim()}\u0000${minute}`;
+}
+
 export type TaskImportFailure = {
   rowNumber: number;
   callNumber: string | null;
@@ -1940,8 +1948,10 @@ export async function importTasksAction(
     { checklistIds: Set<string>; items: { label: string; isCompleted: boolean }[] }
   >();
   const attachmentKeysByTask = new Map<string, Set<string>>();
+  const commentKeysByTask = new Map<string, Set<string>>();
+  const anyMessagesColumn = resolved.rows.some((row) => row.messages !== null);
   if (existingTaskIds.length > 0) {
-    const [assigneeRows, checklistRows, attachmentRows] = await Promise.all([
+    const [assigneeRows, checklistRows, attachmentRows, commentRows] = await Promise.all([
       sql`
         SELECT task_id, user_id FROM task_assignees
         WHERE task_id = ANY(${existingTaskIds}::uuid[])
@@ -1961,7 +1971,22 @@ export async function importTasksAction(
           AND tas.source_system = ${ATTACHMENT_SOURCE_SYSTEM}
         WHERE ta.task_id = ANY(${existingTaskIds}::uuid[])
       `,
+      anyMessagesColumn
+        ? sql`
+            SELECT task_id, body, created_at
+            FROM task_comments
+            WHERE task_id = ANY(${existingTaskIds}::uuid[])
+          `
+        : Promise.resolve([] as Record<string, unknown>[]),
     ]);
+    for (const row of commentRows) {
+      const taskId = row.task_id as string;
+      const set = commentKeysByTask.get(taskId) ?? new Set<string>();
+      set.add(commentKey(row.body as string, row.created_at as string | Date | null));
+      // A message without a date matches any comment with the same text.
+      set.add(commentKey(row.body as string, null));
+      commentKeysByTask.set(taskId, set);
+    }
     for (const row of assigneeRows) {
       const taskId = row.task_id as string;
       const set = assigneesByTask.get(taskId) ?? new Set<string>();
@@ -2014,6 +2039,18 @@ export async function importTasksAction(
           current.items[index]!.isCompleted !== item.isCompleted,
       )
     );
+  }
+
+  /** Imported messages the ticket doesn't already have (re-uploads add nothing twice). */
+  function newMessagesFor(taskId: string, messages: ResolvedTaskImportMessage[]) {
+    const keys = commentKeysByTask.get(taskId);
+    const seen = new Set<string>();
+    return messages.filter((message) => {
+      const key = commentKey(message.body, message.createdAt);
+      if (keys?.has(key) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }
 
   function newAttachmentsFor(taskId: string, files: UploadedWithSource[]) {
@@ -2215,11 +2252,13 @@ export async function importTasksAction(
     const writeChecklist =
       row.checklistItems !== null &&
       (!existingTaskId || checklistChanged(taskId, row.checklistItems));
+    const newMessages = row.messages ? newMessagesFor(taskId, row.messages) : [];
 
     if (existingTaskId) {
       otherChanges =
         writeAssignees ||
         writeChecklist ||
+        newMessages.length > 0 ||
         openingFiles.length > 0 ||
         resolutionFiles.length > 0;
       const status = row.statusProvided ? row.status : null;
@@ -2364,6 +2403,28 @@ export async function importTasksAction(
           ) AS x(id, label, sort_order, is_completed)
         `);
       }
+    }
+
+    if (newMessages.length > 0) {
+      const fallbackCreatedAt = row.createdAt;
+      queries.push(sql`
+        INSERT INTO task_comments (
+          task_id, user_id, body, visible_to_resident, created_at, updated_at
+        )
+        SELECT
+          ${taskId},
+          x.user_id,
+          x.body,
+          x.visible_to_resident,
+          COALESCE(x.created_at, ${fallbackCreatedAt}::timestamptz, now()),
+          COALESCE(x.created_at, ${fallbackCreatedAt}::timestamptz, now())
+        FROM unnest(
+          ${newMessages.map((message) => message.userId)}::uuid[],
+          ${newMessages.map((message) => message.body)}::text[],
+          ${newMessages.map((message) => message.visibleToResident)}::boolean[],
+          ${newMessages.map((message) => message.createdAt)}::timestamptz[]
+        ) AS x(user_id, body, visible_to_resident, created_at)
+      `);
     }
 
     rowBoundaries.push({

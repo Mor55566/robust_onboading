@@ -12,10 +12,16 @@ export type OnboardingSection =
   | "scheduled-missions"
   | "documents"
   | "residents"
-  | "users"
-  | "user-access";
+  | "users";
 
-function navItems(dict: Dictionary): { key: OnboardingSection; href: string; label: string }[] {
+/** Admin pages: not onboarding steps, so they get their own nav group and look. */
+export type AdminSection = "user-access" | "property-settings";
+
+export type DashboardSection = OnboardingSection | AdminSection;
+
+type NavItem<K extends DashboardSection> = { key: K; href: string; label: string };
+
+function onboardingNavItems(dict: Dictionary): NavItem<OnboardingSection>[] {
   return [
     { key: "building", href: "/building", label: dict.profile.tabBuilding },
     { key: "users", href: "/users", label: dict.profile.tabUsers },
@@ -23,8 +29,32 @@ function navItems(dict: Dictionary): { key: OnboardingSection; href: string; lab
     { key: "scheduled-missions", href: "/scheduled-missions", label: dict.profile.tabScheduledMissions },
     { key: "residents", href: "/residents", label: dict.profile.tabResidents },
     { key: "documents", href: "/documents", label: dict.profile.tabFiles },
-    { key: "user-access", href: "/user-access", label: dict.userAccess.nav },
   ];
+}
+
+function adminNavItems(dict: Dictionary): NavItem<AdminSection>[] {
+  return [
+    { key: "user-access", href: "/user-access", label: dict.userAccess.nav },
+    { key: "property-settings", href: "/property-settings", label: dict.propertySettings.nav },
+  ];
+}
+
+const ADMIN_SECTIONS: readonly DashboardSection[] = ["user-access", "property-settings"];
+
+function GearIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      aria-hidden="true"
+      className={className}
+    >
+      <circle cx="10" cy="10" r="2.6" />
+      <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" strokeLinecap="round" />
+    </svg>
+  );
 }
 
 export function DashboardShell({
@@ -37,12 +67,14 @@ export function DashboardShell({
 }: {
   dict: Dictionary;
   user: SessionUser;
-  active: OnboardingSection;
+  active: DashboardSection;
   title: string;
   subtitle?: string;
   children: React.ReactNode;
 }) {
-  const items = navItems(dict);
+  const onboardingItems = onboardingNavItems(dict);
+  const adminItems = adminNavItems(dict);
+  const isAdminPage = ADMIN_SECTIONS.includes(active);
 
   return (
     <div className="flex min-h-[100dvh]">
@@ -56,21 +88,46 @@ export function DashboardShell({
             <p className="truncate text-xs text-[var(--text-muted)]">אונבורדינג בניינים</p>
           </div>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {items.map((item) => (
-            <Link
-              key={item.key}
-              href={item.href}
-              className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                item.key === active
-                  ? "bg-[var(--brand-soft)] text-[var(--brand-strong)]"
-                  : "text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]"
-              }`}
-            >
-              <span className="min-w-0 truncate">{item.label}</span>
-              <NavUploadStatusDot section={item.key} />
-            </Link>
-          ))}
+        <nav className="flex flex-1 flex-col gap-5 overflow-y-auto p-3">
+          <div className="space-y-1">
+            <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              {dict.nav.onboardingGroup}
+            </p>
+            {onboardingItems.map((item) => (
+              <Link
+                key={item.key}
+                href={item.href}
+                className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                  item.key === active
+                    ? "bg-[var(--brand-soft)] text-[var(--brand-strong)]"
+                    : "text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]"
+                }`}
+              >
+                <span className="min-w-0 truncate">{item.label}</span>
+                <NavUploadStatusDot section={item.key} />
+              </Link>
+            ))}
+          </div>
+
+          <div className="mt-auto space-y-1 rounded-xl border border-[var(--admin-soft)] bg-[var(--admin-soft)]/60 p-2">
+            <p className="flex items-center gap-1.5 px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--admin-strong)]">
+              <GearIcon className="size-3.5" />
+              {dict.nav.adminGroup}
+            </p>
+            {adminItems.map((item) => (
+              <Link
+                key={item.key}
+                href={item.href}
+                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
+                  item.key === active
+                    ? "bg-[var(--admin)] text-white shadow-sm"
+                    : "text-[var(--admin-strong)] hover:bg-white/70"
+                }`}
+              >
+                <span className="min-w-0 truncate">{item.label}</span>
+              </Link>
+            ))}
+          </div>
         </nav>
         <div className="border-t p-3">
           <div className="mb-2 truncate px-2 text-xs text-[var(--text-muted)]" dir="ltr">
@@ -94,8 +151,8 @@ export function DashboardShell({
           <ComplexHeaderSelect />
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto border-b bg-[var(--surface)] px-3 py-2 lg:hidden">
-          {items.map((item) => (
+        <nav className="flex items-center gap-1 overflow-x-auto border-b bg-[var(--surface)] px-3 py-2 lg:hidden">
+          {onboardingItems.map((item) => (
             <Link
               key={item.key}
               href={item.href}
@@ -109,16 +166,48 @@ export function DashboardShell({
               <NavUploadStatusDot section={item.key} />
             </Link>
           ))}
+          <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-[var(--border)]" />
+          {adminItems.map((item) => (
+            <Link
+              key={item.key}
+              href={item.href}
+              className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium ${
+                item.key === active
+                  ? "bg-[var(--admin)] text-white"
+                  : "bg-[var(--admin-soft)] text-[var(--admin-strong)]"
+              }`}
+            >
+              <GearIcon className="size-3.5" />
+              {item.label}
+            </Link>
+          ))}
         </nav>
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-5xl space-y-6">
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-              {subtitle ? (
-                <p className="mt-0.5 text-sm text-[var(--text-muted)]">{subtitle}</p>
-              ) : null}
-            </div>
+            {isAdminPage ? (
+              <div className="flex items-start gap-3 rounded-[var(--radius)] border border-[var(--admin-soft)] bg-[var(--admin-soft)] px-4 py-3.5">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--admin)] text-white">
+                  <GearIcon className="size-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--admin-strong)]">
+                    {dict.nav.adminBadge}
+                  </p>
+                  <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+                  {subtitle ? (
+                    <p className="mt-0.5 text-sm text-[var(--text-muted)]">{subtitle}</p>
+                  ) : null}
+                </div>
+              </div>
+            ) : (
+              <div>
+                <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+                {subtitle ? (
+                  <p className="mt-0.5 text-sm text-[var(--text-muted)]">{subtitle}</p>
+                ) : null}
+              </div>
+            )}
             {children}
           </div>
         </main>

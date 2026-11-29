@@ -11,6 +11,7 @@ import { t } from "@/i18n/t";
 import {
   buildUsersCsvTemplate,
   buildUsersExcelTemplate,
+  isAdminSourceRole,
   isVisittUser,
   parseUsersImportContent,
   type UserImportRow,
@@ -25,7 +26,7 @@ export function UsersUploadPanels({ dict }: { dict: Dictionary }) {
   function preview(rows: UserImportRow[]): ImportPreviewRow[] {
     return rows.map((row) => {
       const visitt = isVisittUser(row);
-      const role = row.sourceRole === "מנהל נכס" ? dict.roles.admin : dict.roles.user;
+      const role = isAdminSourceRole(row.sourceRole) ? dict.roles.admin : dict.roles.user;
       return {
         key: `${row.email}-${row.rowNumber}`,
         label: row.fullName,
