@@ -277,6 +277,12 @@ export function parseTasksImportContent(
     "comments",
   ]);
 
+  const statusNotesIndex = findHeaderIndex(header, [
+    "הערות סטטוס",
+    "status notes",
+    "status comments",
+  ]);
+
   const rows: TaskImportRow[] = [];
   const skippedRows: number[] = [];
   for (let i = 1; i < raw.rows.length; i += 1) {
@@ -307,6 +313,15 @@ export function parseTasksImportContent(
     const resolvedAtRaw =
       resolvedAtIndex >= 0 ? (cells[resolvedAtIndex] ?? "").trim() : "";
 
+    const statusNotes =
+      statusNotesIndex >= 0
+        ? parseStatusNotes(cells[statusNotesIndex] ?? "")
+        : null;
+    const explicitMessages =
+      messagesIndex >= 0 ? parseTaskMessages(cells[messagesIndex] ?? "") : null;
+    const explicitResolution =
+      resolutionIndex >= 0 ? (cells[resolutionIndex] ?? "").trim() : "";
+
     rows.push({
       rowNumber,
       description,
@@ -329,8 +344,8 @@ export function parseTasksImportContent(
       assignees: splitNames(assigneesRaw),
       imageUrls: splitUrls(imagesRaw),
       resolutionImageUrls: splitUrls(resolutionImagesRaw),
-      resolution:
-        resolutionIndex >= 0 ? (cells[resolutionIndex] ?? "").trim() : "",
+      // An explicit resolution column wins over the closing status note.
+      resolution: explicitResolution || statusNotes?.resolution || "",
       resolvedAt: parseImportDate(resolvedAtRaw),
       resolvedBy:
         resolvedByIndex >= 0 ? (cells[resolvedByIndex] ?? "").trim() : "",
@@ -339,7 +354,9 @@ export function parseTasksImportContent(
           ? parseChecklistItems(cells[checklistIndex] ?? "")
           : null,
       messages:
-        messagesIndex >= 0 ? parseTaskMessages(cells[messagesIndex] ?? "") : null,
+        explicitMessages == null && statusNotes == null
+          ? null
+          : [...(explicitMessages ?? []), ...(statusNotes?.messages ?? [])],
     });
   }
 
@@ -395,6 +412,58 @@ export function parseTaskMessages(value: string): TaskImportMessage[] {
       };
     })
     .filter((message) => message.body.length > 0);
+}
+
+const STATUS_NOTE_HEADER =
+  /^\s*•?\s*\[([^\]\n]*?)\s+-\s+(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2}),\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\]\s?(.*)$/;
+const CLOSED_STATUS_LABELS = new Set(["סגור", "סגורה", "נסגר", "closed", "resolved"]);
+
+/**
+ * Parse Visitt's "הערות סטטוס" cell: one note per
+ * `• [status - D/M/YYYY, H:mm] text` line (text may continue on following
+ * lines). The note written when the ticket was closed is the resolution; every
+ * other note becomes a comment, since the export carries no author.
+ */
+export function parseStatusNotes(value: string): {
+  resolution: string;
+  messages: TaskImportMessage[];
+} {
+  const notes: { status: string; createdAt: string | null; lines: string[] }[] = [];
+  for (const line of value.split(/\r?\n/)) {
+    const header = line.match(STATUS_NOTE_HEADER);
+    if (header) {
+      const [, status, day, month, year, hour, minute, second, text] = header;
+      const date = `${day}/${month}/${year} ${hour}:${minute}${second ? `:${second}` : ""}`;
+      notes.push({
+        status: status!.trim(),
+        createdAt: parseImportDate(date),
+        lines: [text ?? ""],
+      });
+    } else if (notes.length > 0) {
+      notes[notes.length - 1]!.lines.push(line);
+    } else if (line.trim()) {
+      notes.push({ status: "", createdAt: null, lines: [line] });
+    }
+  }
+
+  let resolution = "";
+  const messages: TaskImportMessage[] = [];
+  for (const note of notes) {
+    const body = note.lines.join("\n").trim();
+    if (!body) continue;
+    if (CLOSED_STATUS_LABELS.has(note.status.toLowerCase())) {
+      // The latest closing note is the one that describes the fix.
+      resolution = body;
+      continue;
+    }
+    messages.push({
+      author: "",
+      body,
+      createdAt: note.createdAt,
+      visibleToResident: false,
+    });
+  }
+  return { resolution, messages };
 }
 
 function formatMessages(messages: TaskImportMessage[]): string {

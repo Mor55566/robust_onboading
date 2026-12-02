@@ -5,6 +5,7 @@ import {
   parseTasksImportContent,
   parseChecklistItems,
   parseStatus,
+  parseStatusNotes,
   parseTaskMessages,
   resolveTaskImportRows,
   splitUrls,
@@ -308,5 +309,30 @@ describe("tasks CSV import", () => {
     const parsed = parseTasksImportContent("תיאור,מספר קריאה\n,1", "t.csv");
     assert.ok("error" in parsed);
     assert.equal(parsed.error, "invalidRow");
+  });
+
+  it("takes the closing status note as the resolution and the rest as comments", () => {
+    const parsed = parseStatusNotes(
+      "• [בטיפול - 10/2/2025, 14:03] נפתחה קריאה באר פי אמ\n" +
+        '• [סגור - 12/2/2025, 10:30] הוחלף ברז חשמלי ע"י אריה. הדייר נתן את הסכמתו להחלפת החלק והחיוב, תודה רבה.',
+    );
+    assert.equal(
+      parsed.resolution,
+      'הוחלף ברז חשמלי ע"י אריה. הדייר נתן את הסכמתו להחלפת החלק והחיוב, תודה רבה.',
+    );
+    assert.equal(parsed.messages.length, 1);
+    assert.equal(parsed.messages[0]!.body, "נפתחה קריאה באר פי אמ");
+    assert.ok(parsed.messages[0]!.createdAt);
+  });
+
+  it("imports status notes when the messages column is empty", () => {
+    const csv =
+      '"תיאור","מספר קריאה","סטאטוס","הערות סטטוס","הודעות"\n' +
+      '"מזגן לא עובד","312680","סגור","• [בטיפול - 10/2/2025, 14:03] נפתחה קריאה\n• [סגור - 12/2/2025, 10:30] הוחלף ברז","' +
+      '"\n';
+    const parsed = parseTasksImportContent(csv, "calls.csv");
+    assert.ok(!("error" in parsed), JSON.stringify(parsed));
+    assert.equal(parsed.rows[0]!.resolution, "הוחלף ברז");
+    assert.equal(parsed.rows[0]!.messages?.length, 1);
   });
 });

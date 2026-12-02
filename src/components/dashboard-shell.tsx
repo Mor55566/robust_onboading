@@ -15,7 +15,7 @@ export type OnboardingSection =
   | "users";
 
 /** Admin pages: not onboarding steps, so they get their own nav group and look. */
-export type AdminSection = "user-access" | "property-settings";
+export type AdminSection = "user-access" | "property-settings" | "complexes";
 
 export type DashboardSection = OnboardingSection | AdminSection;
 
@@ -36,10 +36,11 @@ function adminNavItems(dict: Dictionary): NavItem<AdminSection>[] {
   return [
     { key: "user-access", href: "/user-access", label: dict.userAccess.nav },
     { key: "property-settings", href: "/property-settings", label: dict.propertySettings.nav },
+    { key: "complexes", href: "/complexes", label: dict.complexesPage.nav },
   ];
 }
 
-const ADMIN_SECTIONS: readonly DashboardSection[] = ["user-access", "property-settings"];
+const ADMIN_SECTIONS: readonly DashboardSection[] = ["user-access", "property-settings", "complexes"];
 
 function GearIcon({ className }: { className?: string }) {
   return (
