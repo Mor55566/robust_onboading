@@ -64,21 +64,22 @@ export function CreateComplexModal({
             </label>
             <input id="new-complex-sqm" name="square_meters" type="number" min="0" step="0.01" />
           </div>
-          {chains.length > 0 ? (
-            <div className="space-y-1.5">
-              <label htmlFor="new-complex-chain" className="field-label">
-                רשת (אופציונלי)
-              </label>
-              <select id="new-complex-chain" name="chain_id" defaultValue="">
-                <option value="">ללא רשת</option>
-                {chains.map((chain) => (
-                  <option key={chain.id} value={chain.id}>
-                    {chain.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
+          <div className="space-y-1.5">
+            <label htmlFor="new-complex-chain" className="field-label">
+              רשת
+            </label>
+            <select id="new-complex-chain" name="chain_id" defaultValue="" required>
+              <option value="" disabled>
+                בחרו רשת…
+              </option>
+              <option value="none">ללא רשת</option>
+              {chains.map((chain) => (
+                <option key={chain.id} value={chain.id}>
+                  {chain.name}
+                </option>
+              ))}
+            </select>
+          </div>
           <fieldset className="space-y-3 border-t border-[var(--border)] pt-4">
             <legend className="text-sm font-semibold">בניין ראשון</legend>
             <div className="space-y-1.5">

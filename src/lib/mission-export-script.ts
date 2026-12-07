@@ -39,6 +39,9 @@ export const MISSION_EXPORT_SCRIPT = `/*
     ACTIONS_TOGGLE_SELECTOR: '[data-test-id="assignment-actions-dropdown"] > button',
     EDIT_LINK_SELECTOR: 'a[data-test-id="edit-assignment-dropdown-button"]',
     EDIT_FORM_SELECTOR: 'form.assignment-form',
+    // Read the location order from ⋯ → "ערוך" → "סדר". false: locations keep
+    // the order of the task window's cards.
+    READ_SITE_ORDER: true,
     ORDER_STEP_TITLE: 'סדר',
     ORDER_ROW_SELECTOR: '.site-sort-wrapper[data-id]',
     ORDER_TIMEOUT_MS: 6000,
@@ -95,6 +98,22 @@ export const MISSION_EXPORT_SCRIPT = `/*
       style.opacity !== '0' &&
       intersectsViewport &&
       element.getAttribute('aria-hidden') !== 'true'
+    );
+  }
+
+  // Moves the app to the table URL in place (no page reload, so this script
+  // keeps running): push the URL and tell the router about it, the way the
+  // browser's own back/forward does. Then wait for the grid to render.
+  async function goToTable(tableUrl) {
+    if (location.href !== tableUrl) {
+      history.pushState(history.state, '', tableUrl);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    }
+    await waitFor(
+      () => location.href === tableUrl && !visibleModal() && document.querySelector(CONFIG.GRID_SELECTOR),
+      CONFIG.OPEN_TIMEOUT_MS,
+      'the assignments table'
     );
   }
 
@@ -237,84 +256,50 @@ export const MISSION_EXPORT_SCRIPT = `/*
     button.click();
   }
 
-  // Reads the location order from the edit wizard's "סדר" step: ⋯ → "ערוך" →
-  // "סדר". It never presses a button inside the edit form ("שמור"/"ביטול");
-  // it leaves with history.back(), so nothing can be saved. \`returned\` is
-  // false only when the page could not get back out of the wizard.
+  // Reads the location order from the edit wizard's "סדר" step, the way it
+  // was checked by hand step by step:
+  //   1. open ⋯ only when "ערוך" is not already showing (clicking ⋯ while
+  //      the menu is open closes it);
+  //   2. click "ערוך" (the page moves to /assignment/<id>/edit);
+  //   3. click the "סדר" step and read the rows;
+  //   4. history.back(), which takes Visitt straight back to the table.
+  // It never presses "שמור" or "ביטול", so nothing is saved. \`returned\` is
+  // false only when the page did not leave the edit wizard.
   async function readSiteOrder(modal, assignmentHref) {
-    const toggle = modal.querySelector(CONFIG.ACTIONS_TOGGLE_SELECTOR);
-    console.log('[סדר v5] פותח ⋯:', toggle ? 'נמצא' : 'לא נמצא');
-    if (!(toggle instanceof HTMLElement)) {
-      console.warn('תפריט ⋯ של המשימה לא נמצא; המשימה תיוצא לפי סדר הכרטיסים.');
-      return { siteOrder: [], returned: true };
-    }
-
     const assignmentId = new URL(assignmentHref).pathname.split('/')[2];
+    const visibleEditLink = () =>
+      [...document.querySelectorAll(CONFIG.EDIT_LINK_SELECTOR)].find(
+        (link) =>
+          link instanceof HTMLAnchorElement &&
+          isVisible(link) &&
+          (link.getAttribute('href') || '').startsWith(\`/assignment/\${assignmentId}/edit\`)
+      ) || null;
 
-    await randomDelay(
-      CONFIG.BEFORE_OPTION_CLICK_MIN_MS,
-      CONFIG.BEFORE_OPTION_CLICK_MAX_MS
-    );
-    // The modal's own URL is the most reliable id; the table link may differ.
-    const pageMatch = location.pathname.match(/^\\/assignment\\/([^/]+)/);
-    const expectedIds = new Set([assignmentId, pageMatch && pageMatch[1]].filter(Boolean));
-    const editCandidates = () =>
-      [...document.querySelectorAll(CONFIG.EDIT_LINK_SELECTOR)].filter(
-        (link) => link instanceof HTMLAnchorElement
-      );
-    const findEditLink = () =>
-      editCandidates().find((link) => {
-        const match = (link.getAttribute('href') || '').match(/^\\/assignment\\/([^/?#]+)\\/edit\\/?$/);
-        return match && expectedIds.has(match[1]) && clean(link.textContent).includes('ערוך');
-      }) || null;
-
-    // Re-query the ⋯ button each attempt (the modal may have re-rendered) and
-    // click again only while no edit link exists, so an open menu is never
-    // clicked shut. The pointer sequence is the last resort.
-    const freshToggle = () =>
-      document.querySelector(CONFIG.MODAL_SELECTOR + ' ' + CONFIG.ACTIONS_TOGGLE_SELECTOR) ||
-      (toggle.isConnected ? toggle : null);
-    const attempts = [
-      (button) => button.click(),
-      (button) => button.click(),
-      (button) => activateCloseButton(button),
-    ];
-    let editLink = null;
-    for (const [attempt, open] of attempts.entries()) {
-      if (editCandidates().length) break;
-      const button = freshToggle();
-      console.log('[סדר v5] ניסיון', attempt + 1, 'לפתוח ⋯ | מחובר:', !!button && button.isConnected, '| אותו כפתור:', button === toggle);
-      if (!button) break;
-      button.scrollIntoView({ block: 'center' });
-      await sleep(300);
-      open(button);
-      editLink = await waitFor(findEditLink, 2000, 'the exact "ערוך" link').catch(() => null);
-      if (editLink) break;
+    let editLink = visibleEditLink();
+    console.log('[סדר] תפריט ⋯', editLink ? 'כבר פתוח' : 'סגור, פותח אותו');
+    if (!editLink) {
+      const toggle = modal.querySelector(CONFIG.ACTIONS_TOGGLE_SELECTOR);
+      if (!(toggle instanceof HTMLElement)) {
+        console.warn('[סדר] כפתור ⋯ לא נמצא; המשימה תיוצא לפי סדר הכרטיסים.');
+        return { siteOrder: [], returned: true };
+      }
+      await randomDelay(CONFIG.BEFORE_OPTION_CLICK_MIN_MS, CONFIG.BEFORE_OPTION_CLICK_MAX_MS);
+      toggle.click();
+      editLink = await waitFor(visibleEditLink, 2000, 'the "ערוך" link').catch(() => null);
     }
     if (!editLink) {
-      console.warn(
-        '[סדר v5] הקישור "ערוך" לא זוהה. מזהים צפויים:', [...expectedIds],
-        'קישורים שנמצאו:', editCandidates().map((link) => [link.getAttribute('href'), clean(link.textContent)])
-      );
-      if (editCandidates().length) freshToggle()?.click();
+      console.warn('[סדר] "ערוך" לא הופיע; המשימה תיוצא לפי סדר הכרטיסים.');
       return { siteOrder: [], returned: true };
     }
-    console.log('[סדר v5] נכנס ל"ערוך"');
 
-    await randomDelay(
-      CONFIG.BEFORE_OPTION_CLICK_MIN_MS,
-      CONFIG.BEFORE_OPTION_CLICK_MAX_MS
-    );
+    await randomDelay(CONFIG.BEFORE_OPTION_CLICK_MIN_MS, CONFIG.BEFORE_OPTION_CLICK_MAX_MS);
     editLink.click();
+    console.log('[סדר] נכנס ל"ערוך"');
 
     let siteOrder = [];
     try {
       const stepButton = await waitFor(() => {
-        const step = [
-          ...document.querySelectorAll(
-            '.stepper-wrapper .step-wrapper'
-          ),
-        ].find(
+        const step = [...document.querySelectorAll('.stepper-wrapper .step-wrapper')].find(
           (element) =>
             clean(element.querySelector('.step-title')?.textContent) ===
             CONFIG.ORDER_STEP_TITLE
@@ -322,19 +307,11 @@ export const MISSION_EXPORT_SCRIPT = `/*
         return step?.querySelector('button.step-number-button[type="button"]') || null;
       }, CONFIG.ORDER_TIMEOUT_MS, 'the "סדר" step');
 
-      await randomDelay(
-        CONFIG.BEFORE_OPTION_CLICK_MIN_MS,
-        CONFIG.BEFORE_OPTION_CLICK_MAX_MS
-      );
+      await randomDelay(CONFIG.BEFORE_OPTION_CLICK_MIN_MS, CONFIG.BEFORE_OPTION_CLICK_MAX_MS);
       stepButton.click();
-      console.log('[סדר v5] נלחץ השלב "סדר"');
 
       const rows = await waitFor(() => {
-        const found = [
-          ...document.querySelectorAll(
-            CONFIG.ORDER_ROW_SELECTOR
-          ),
-        ];
+        const found = [...document.querySelectorAll(CONFIG.ORDER_ROW_SELECTOR)];
         return found.length ? found : null;
       }, CONFIG.ORDER_TIMEOUT_MS, 'the sorted locations');
 
@@ -350,9 +327,9 @@ export const MISSION_EXPORT_SCRIPT = `/*
           path: [...parents.slice(1), name].join(' < '),
         };
       });
-      console.log('[סדר v5] נקראו', siteOrder.length, 'מיקומים');
+      console.log('[סדר] נקראו', siteOrder.length, 'מיקומים');
     } catch (error) {
-      console.warn('מסך הסדר לא נקרא; המשימה תיוצא לפי סדר הכרטיסים.', error);
+      console.warn('[סדר] מסך הסדר לא נקרא; המשימה תיוצא לפי סדר הכרטיסים.', error);
     }
 
     if (location.pathname.endsWith('/edit')) {
@@ -366,12 +343,10 @@ export const MISSION_EXPORT_SCRIPT = `/*
           'leaving the edit wizard'
         );
       } catch (error) {
-        console.warn('לא ניתן היה לצאת ממסך העריכה בבטחה.', error);
+        console.warn('[סדר] לא ניתן היה לצאת ממסך העריכה בבטחה.', error);
         return { siteOrder, returned: false };
       }
-    } else if (document.querySelector(CONFIG.EDIT_FORM_SELECTOR)) {
-      console.warn('מסך העריכה נפתח בלי כתובת /edit; עצרתי כדי לא לגעת בו.');
-      return { siteOrder, returned: false };
+      console.log('[סדר] יצא ממסך העריכה אל', location.href);
     }
 
     return { siteOrder, returned: true };
@@ -1197,7 +1172,9 @@ export const MISSION_EXPORT_SCRIPT = `/*
     const conditionTooltips = await readConditionTooltips(modal);
 
     const cards = extractAssignment(modal, index, conditionTooltips);
-    const { siteOrder, returned } = await readSiteOrder(modal, assignmentHref);
+    const { siteOrder, returned } = CONFIG.READ_SITE_ORDER
+      ? await readSiteOrder(modal, assignmentHref)
+      : { siteOrder: [], returned: true };
     const extracted = buildAssignmentExport(cards, siteOrder);
 
     exportedAssignments.push(extracted);
@@ -1210,15 +1187,20 @@ export const MISSION_EXPORT_SCRIPT = `/*
       break;
     }
 
-    // Coming back from the edit wizard re-renders the assignment window.
+    // Leaving the wizard normally lands straight on the table. If the window
+    // is still open, close it with X; if Visitt dropped it (a blank page at
+    // /assignment/<id>), the catch below goes back to the table.
     const currentModal =
       location.href === tableUrl
         ? null
         : await waitFor(
             () => visibleModal(),
             CONFIG.OPEN_TIMEOUT_MS,
-            'the assignment modal after leaving the edit wizard'
-          );
+            'the assignment modal after reading it'
+          ).catch(() => {
+            console.warn('חלון המשימה לא נמצא (דף לבן); חוזר לטבלה.');
+            return null;
+          });
 
     let closeConfirmed = true;
 
@@ -1241,16 +1223,20 @@ export const MISSION_EXPORT_SCRIPT = `/*
       );
     } catch (error) {
       if (location.href === tableUrl) {
-        // Already back at the table (the wizard's history.back() closed it).
-      } else if (location.href === assignmentHref) {
-        history.back();
-
+        // Already back at the table: wait until its rows render again.
+        await waitFor(
+          () => document.querySelector(CONFIG.GRID_SELECTOR),
+          CONFIG.OPEN_TIMEOUT_MS,
+          'the assignments grid'
+        ).catch(() => {
+          closeConfirmed = false;
+          console.warn('הטבלה לא נטענה מחדש. הנתונים שכבר נקראו יורדו ולא תיפתח שורה נוספת.');
+        });
+      } else if (/^\\/assignment\\//.test(location.pathname)) {
+        // Still on an assignment URL (the window, or a blank page): jump
+        // straight to the table.
         try {
-          await waitFor(
-            () => location.href === tableUrl,
-            CONFIG.CLOSE_NAVIGATION_TIMEOUT_MS,
-            'return to the exact table URL'
-          );
+          await goToTable(tableUrl);
         } catch (navigationError) {
           closeConfirmed = false;
 

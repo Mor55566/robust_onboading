@@ -92,6 +92,8 @@ export function DataUploadModal<T>({
   preview?: (rows: T[]) => ImportPreviewRow[];
   previewAsync?: (
     rows: T[],
+    /** Optional 0–100 progress while a long preview runs. */
+    reportProgress?: (percent: number) => void,
   ) => Promise<ImportPreviewRow[] | { error: string }>;
   hideSkippedRows?: boolean;
   /** Extra controls rendered above the template download buttons (e.g. a building picker). */
@@ -122,6 +124,7 @@ export function DataUploadModal<T>({
   );
   const [error, setError] = useState<string | null>(null);
   const [isReading, setIsReading] = useState(false);
+  const [readProgress, setReadProgress] = useState<number | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [importProgress, setImportProgress] = useState<number | null>(null);
   const [importCounts, setImportCounts] = useState<ImportProgressCounts | null>(
@@ -163,7 +166,9 @@ export function DataUploadModal<T>({
       setPreviewRows(null);
       setIsReading(true);
       try {
-        const previewResult = await run(rows);
+        const previewResult = await run(rows, (percent) => {
+          if (!cancelled) setReadProgress(Math.round(percent));
+        });
         if (cancelled) return;
         if ("error" in previewResult) setError(previewResult.error);
         else setPreviewRows(previewResult);
@@ -171,7 +176,10 @@ export function DataUploadModal<T>({
         console.error("DataUploadModal: failed to refresh preview", error);
         if (!cancelled) setError(withErrorDetail(copy.invalid, error));
       } finally {
-        if (!cancelled) setIsReading(false);
+        if (!cancelled) {
+          setIsReading(false);
+          setReadProgress(null);
+        }
       }
     }
     void refreshPreview(parsedRows, previewAsync);
@@ -296,7 +304,9 @@ export function DataUploadModal<T>({
       setParsedRows(parsed.rows);
       setParseNotices(parsed.notices ?? []);
       if (previewAsync) {
-        const previewResult = await previewAsync(parsed.rows);
+        const previewResult = await previewAsync(parsed.rows, (percent) =>
+          setReadProgress(Math.round(percent)),
+        );
         if ("error" in previewResult) {
           setError(previewResult.error);
           return;
@@ -314,6 +324,7 @@ export function DataUploadModal<T>({
       setError(withErrorDetail(copy.invalid, error));
     } finally {
       setIsReading(false);
+      setReadProgress(null);
     }
   }
 
@@ -434,6 +445,9 @@ export function DataUploadModal<T>({
           {isReading ? (
             <p className="text-sm text-[var(--text-muted)]" role="status">
               {dict.admin.uploadReviewing}
+              {readProgress != null ? (
+                <span className="tabular-nums"> {readProgress}%</span>
+              ) : null}
             </p>
           ) : null}
 

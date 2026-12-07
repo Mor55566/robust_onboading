@@ -204,6 +204,7 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
   async function previewHistoryRows(
     rows: MissionHistoryImportRow[],
     kind: "history" | "open" = "history",
+    reportProgress?: (percent: number) => void,
   ): Promise<ImportPreviewRow[] | { error: string }> {
     if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
     const issues = checkMissionHistoryRows(rows);
@@ -216,10 +217,14 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
     );
     const slimRows = rows.map((row) => ({
       ...row,
-      checklistItems: row.checklistItems.filter(
-        (item, index, items) =>
-          items.findIndex((other) => other.location === item.location) === index,
-      ),
+      checklistItems: (() => {
+        const seenLocations = new Set<string | null>();
+        return row.checklistItems.filter((item) => {
+          if (seenLocations.has(item.location)) return false;
+          seenLocations.add(item.location);
+          return true;
+        });
+      })(),
     }));
     // Sent in batches: hosts cap server-action bodies (Vercel ~4.5MB) and a
     // full export still exceeds that even when slimmed.
@@ -232,6 +237,9 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
       );
       if ("error" in result) return result;
       resolvedRows.push(...result.rows);
+      reportProgress?.(
+        (Math.min(offset + PREVIEW_BATCH_SIZE, slimRows.length) / slimRows.length) * 100,
+      );
     }
     return resolvedRows.map((row) => {
       const checkCount = checksByExternalId.get(row.externalId) ?? 0;
@@ -504,7 +512,9 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
           }
           return parsed;
         }}
-        previewAsync={(rows) => previewHistoryRows(rows)}
+        previewAsync={(rows, reportProgress) =>
+          previewHistoryRows(rows, "history", reportProgress)
+        }
         onClose={() => setHistoryUploadOpen(false)}
         onImport={(rows, reportProgress) =>
           handleHistoryImport(rows, reportProgress)
@@ -560,7 +570,9 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
           }
           return parsed;
         }}
-        previewAsync={(rows) => previewHistoryRows(rows, "open")}
+        previewAsync={(rows, reportProgress) =>
+          previewHistoryRows(rows, "open", reportProgress)
+        }
         onClose={() => setOpenUploadOpen(false)}
         onImport={(rows, reportProgress) =>
           handleHistoryImport(rows, reportProgress, setOpenMessage)

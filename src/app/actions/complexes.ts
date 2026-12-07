@@ -64,7 +64,13 @@ export async function createComplexAction(
     squareMeters = value;
   }
 
-  const chainId = parsed.data.chainId || null;
+  // The chain must be chosen explicitly: "none" means no chain, an empty
+  // value means the user never picked one.
+  const rawChainId = parsed.data.chainId ?? "";
+  if (!rawChainId) {
+    return { error: dict.errors.invalidChain };
+  }
+  const chainId = rawChainId === "none" ? null : rawChainId;
   if (chainId) {
     const parsedChainId = z.string().uuid().safeParse(chainId);
     if (!parsedChainId.success) {

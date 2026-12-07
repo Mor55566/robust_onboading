@@ -3227,7 +3227,11 @@ type MissionHistoryReferenceData = {
 
 async function loadMissionHistoryReferenceData(
   complexId: string,
+  rows: MissionHistoryImportRow[],
 ): Promise<MissionHistoryReferenceData> {
+  // Only the batch's own ids matter for matching/conflicts; scanning every
+  // external_id in tasks on each batch made large previews crawl.
+  const externalIds = [...new Set(rows.map((row) => row.externalId))];
   const [
     buildings,
     floors,
@@ -3257,13 +3261,13 @@ async function loadMissionHistoryReferenceData(
       sql`
         SELECT id, external_id
         FROM tasks
-        WHERE type = 'mission' AND external_id IS NOT NULL
+        WHERE type = 'mission' AND external_id = ANY(${externalIds}::text[])
           AND building_id IN (SELECT id FROM buildings WHERE complex_id = ${complexId})
       `,
       // Deliberately system-wide: tasks.external_id is globally unique, so a
       // row colliding with ANY existing task (incl. another complex's) is
       // skipped as a conflict rather than inserted or updated.
-      sql`SELECT external_id FROM tasks WHERE external_id IS NOT NULL`,
+      sql`SELECT external_id FROM tasks WHERE external_id = ANY(${externalIds}::text[])`,
       sql`
         SELECT id, title, task_category_id, building_id, floor_id, area_id
         FROM tasks
@@ -3361,7 +3365,7 @@ export async function previewMissionHistoryImportAction(
   const scopedComplexId = await resolveImportComplexId(complexId);
   if (!scopedComplexId) return { error: dict.admin.complexNotFound };
 
-  const refData = await loadMissionHistoryReferenceData(scopedComplexId);
+  const refData = await loadMissionHistoryReferenceData(scopedComplexId, rows);
   return { rows: classifyMissionHistoryImportRows({ rows, ...refData }) };
 }
 
@@ -3392,7 +3396,7 @@ export async function importMissionHistoryAction(
   const scopedComplexId = await resolveImportComplexId(complexId);
   if (!scopedComplexId) return { error: dict.admin.complexNotFound };
 
-  const refData = await loadMissionHistoryReferenceData(scopedComplexId);
+  const refData = await loadMissionHistoryReferenceData(scopedComplexId, rows);
   const classified = classifyMissionHistoryImportRows({ rows, ...refData });
 
   const allImageUrls = [
