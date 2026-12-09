@@ -19,7 +19,6 @@ export const MISSION_EXPORT_SCRIPT = `/*
     PAUSED_TEXT: 'משימה זו מושהית',
     PAUSED_ICON_SELECTOR: 'use[href="#Pause_Filled_20x20"]',
     OPEN_TIMEOUT_MS: 5000,
-    CLOSE_CLICK_TIMEOUT_MS: 700,
     CLOSE_NAVIGATION_TIMEOUT_MS: 4000,
     BEFORE_OPEN_MIN_MS: 900,
     BEFORE_OPEN_MAX_MS: 1700,
@@ -98,22 +97,6 @@ export const MISSION_EXPORT_SCRIPT = `/*
       style.opacity !== '0' &&
       intersectsViewport &&
       element.getAttribute('aria-hidden') !== 'true'
-    );
-  }
-
-  // Moves the app to the table URL in place (no page reload, so this script
-  // keeps running): push the URL and tell the router about it, the way the
-  // browser's own back/forward does. Then wait for the grid to render.
-  async function goToTable(tableUrl) {
-    if (location.href !== tableUrl) {
-      history.pushState(history.state, '', tableUrl);
-      window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    }
-    await waitFor(
-      () => location.href === tableUrl && !visibleModal() && document.querySelector(CONFIG.GRID_SELECTOR),
-      CONFIG.OPEN_TIMEOUT_MS,
-      'the assignments table'
     );
   }
 
@@ -229,66 +212,59 @@ export const MISSION_EXPORT_SCRIPT = `/*
     return null;
   }
 
-  function activateCloseButton(button) {
-    button.scrollIntoView({ block: 'center', inline: 'center' });
-    button.focus({ preventScroll: true });
-
-    const pointerOptions = {
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-      pointerId: 1,
-      pointerType: 'mouse',
-      isPrimary: true,
-      button: 0,
-      buttons: 1,
-    };
-
-    button.dispatchEvent(new PointerEvent('pointerdown', pointerOptions));
-    button.dispatchEvent(new MouseEvent('mousedown', pointerOptions));
-    button.dispatchEvent(
-      new PointerEvent('pointerup', { ...pointerOptions, buttons: 0 })
-    );
-    button.dispatchEvent(
-      new MouseEvent('mouseup', { ...pointerOptions, buttons: 0 })
-    );
-
-    button.click();
-  }
-
   // Reads the location order from the edit wizard's "סדר" step, the way it
   // was checked by hand step by step:
   //   1. open ⋯ only when "ערוך" is not already showing (clicking ⋯ while
   //      the menu is open closes it);
   //   2. click "ערוך" (the page moves to /assignment/<id>/edit);
   //   3. click the "סדר" step and read the rows;
-  //   4. history.back(), which takes Visitt straight back to the table.
+  //   4. history.back(), which returns to the task window (the caller then
+  //      closes it with X).
   // It never presses "שמור" or "ביטול", so nothing is saved. \`returned\` is
   // false only when the page did not leave the edit wizard.
   async function readSiteOrder(modal, assignmentHref) {
     const assignmentId = new URL(assignmentHref).pathname.split('/')[2];
-    const visibleEditLink = () =>
+    // Checked by hand (2026-12-09): the menu's <ul> with "ערוך" exists only
+    // while ⋯ is open, and a plain click() on the ⋯ button opens it. The link
+    // is matched by its href, not by on-screen visibility: the window may be
+    // scrolled after reading the items, which hid it from the old check.
+    const editLinkFor = (id) =>
       [...document.querySelectorAll(CONFIG.EDIT_LINK_SELECTOR)].find(
         (link) =>
           link instanceof HTMLAnchorElement &&
-          isVisible(link) &&
-          (link.getAttribute('href') || '').startsWith(\`/assignment/\${assignmentId}/edit\`)
+          (link.getAttribute('href') || '').startsWith(\`/assignment/\${id}/edit\`)
       ) || null;
+    const pageMatch = location.pathname.match(/^\\/assignment\\/([^/]+)/);
+    const findEditLink = () =>
+      editLinkFor(assignmentId) || (pageMatch ? editLinkFor(pageMatch[1]) : null);
+    // Re-read the window and its ⋯ each time: Visitt may have re-rendered it
+    // since it opened, and a click on a detached button does nothing.
+    const currentToggle = () =>
+      (visibleModal() || modal).querySelector(CONFIG.ACTIONS_TOGGLE_SELECTOR);
 
-    let editLink = visibleEditLink();
+    let editLink = findEditLink();
     console.log('[סדר] תפריט ⋯', editLink ? 'כבר פתוח' : 'סגור, פותח אותו');
-    if (!editLink) {
-      const toggle = modal.querySelector(CONFIG.ACTIONS_TOGGLE_SELECTOR);
+    for (let attempt = 1; !editLink && attempt <= 3; attempt += 1) {
+      const toggle = currentToggle();
       if (!(toggle instanceof HTMLElement)) {
         console.warn('[סדר] כפתור ⋯ לא נמצא; המשימה תיוצא לפי סדר הכרטיסים.');
         return { siteOrder: [], returned: true };
       }
+      toggle.scrollIntoView({ block: 'center' });
       await randomDelay(CONFIG.BEFORE_OPTION_CLICK_MIN_MS, CONFIG.BEFORE_OPTION_CLICK_MAX_MS);
+      // Never click while the menu is open: that would close it.
+      editLink = findEditLink();
+      if (editLink) break;
       toggle.click();
-      editLink = await waitFor(visibleEditLink, 2000, 'the "ערוך" link').catch(() => null);
+      editLink = await waitFor(findEditLink, 1500, 'the "ערוך" link').catch(() => null);
+      console.log('[סדר] ניסיון', attempt, 'לפתוח ⋯:', editLink ? 'נפתח' : 'לא נפתח');
     }
     if (!editLink) {
-      console.warn('[סדר] "ערוך" לא הופיע; המשימה תיוצא לפי סדר הכרטיסים.');
+      console.warn(
+        '[סדר] "ערוך" לא הופיע אחרי 3 ניסיונות; המשימה תיוצא לפי סדר הכרטיסים.',
+        { assignmentId, page: location.pathname,
+          links: [...document.querySelectorAll(CONFIG.EDIT_LINK_SELECTOR)].map((link) => link.getAttribute('href')) }
+      );
       return { siteOrder: [], returned: true };
     }
 
@@ -1187,72 +1163,53 @@ export const MISSION_EXPORT_SCRIPT = `/*
       break;
     }
 
-    // Leaving the wizard normally lands straight on the table. If the window
-    // is still open, close it with X; if Visitt dropped it (a blank page at
-    // /assignment/<id>), the catch below goes back to the table.
-    const currentModal =
-      location.href === tableUrl
-        ? null
-        : await waitFor(
-            () => visibleModal(),
-            CONFIG.OPEN_TIMEOUT_MS,
-            'the assignment modal after reading it'
-          ).catch(() => {
-            console.warn('חלון המשימה לא נמצא (דף לבן); חוזר לטבלה.');
-            return null;
-          });
+    // Checked by hand (2026-12-09): history.back() from the edit wizard lands
+    // on the task window (/assignment/<id>), not the table. A plain click()
+    // on its X then brings back the table. The old way (pointer events, 0.7s,
+    // then rewriting the URL) left a blank page, so the URL is never rewritten.
+    const atTable = () =>
+      location.href === tableUrl &&
+      !visibleModal() &&
+      Boolean(document.querySelector(CONFIG.GRID_SELECTOR));
 
-    let closeConfirmed = true;
+    let closeConfirmed = false;
 
-    try {
-      if (!currentModal) throw new Error('already back at the table');
+    for (let attempt = 1; attempt <= 2 && !closeConfirmed; attempt += 1) {
+      // Wait for the page to settle: either the table or the task window.
+      const settled = await waitFor(
+        () => atTable() || visibleModal(),
+        CONFIG.OPEN_TIMEOUT_MS,
+        'the table or the task window'
+      ).catch(() => null);
 
-      const closeButton = findCloseButton(currentModal);
-
-      await randomDelay(
-        CONFIG.BEFORE_CLOSE_MIN_MS,
-        CONFIG.BEFORE_CLOSE_MAX_MS
-      );
-
-      activateCloseButton(closeButton);
-
-      await waitFor(
-        () => location.href === tableUrl || !isVisible(currentModal),
-        CONFIG.CLOSE_CLICK_TIMEOUT_MS,
-        'the assignment modal to close after activating X'
-      );
-    } catch (error) {
-      if (location.href === tableUrl) {
-        // Already back at the table: wait until its rows render again.
-        await waitFor(
-          () => document.querySelector(CONFIG.GRID_SELECTOR),
-          CONFIG.OPEN_TIMEOUT_MS,
-          'the assignments grid'
-        ).catch(() => {
-          closeConfirmed = false;
-          console.warn('הטבלה לא נטענה מחדש. הנתונים שכבר נקראו יורדו ולא תיפתח שורה נוספת.');
-        });
-      } else if (/^\\/assignment\\//.test(location.pathname)) {
-        // Still on an assignment URL (the window, or a blank page): jump
-        // straight to the table.
-        try {
-          await goToTable(tableUrl);
-        } catch (navigationError) {
-          closeConfirmed = false;
-
-          console.warn(
-            'לא ניתן היה לחזור בבטחה לטבלה. הנתונים שכבר נקראו יורדו ולא תיפתח שורה נוספת.',
-            navigationError
-          );
-        }
-      } else {
-        closeConfirmed = false;
-
-        console.warn(
-          'כתובת העמוד השתנתה באופן לא צפוי. הנתונים שכבר נקראו יורדו ולא תיפתח שורה נוספת.',
-          error
-        );
+      if (atTable()) {
+        closeConfirmed = true;
+        break;
       }
+      if (!settled) {
+        console.warn('[סגירה] לא נמצאו לא הטבלה ולא חלון המשימה.', location.href);
+        break;
+      }
+
+      const closeButton = visibleModal()?.querySelector(CONFIG.CLOSE_SELECTOR);
+      if (!(closeButton instanceof HTMLButtonElement)) {
+        console.warn('[סגירה] כפתור X לא נמצא בחלון המשימה.');
+        break;
+      }
+
+      await randomDelay(CONFIG.BEFORE_CLOSE_MIN_MS, CONFIG.BEFORE_CLOSE_MAX_MS);
+      closeButton.click();
+      closeConfirmed = Boolean(
+        await waitFor(atTable, CONFIG.CLOSE_NAVIGATION_TIMEOUT_MS, 'the table after X').catch(() => false)
+      );
+      console.log('[סגירה] ניסיון', attempt, 'ללחוץ X:', closeConfirmed ? 'חזר לטבלה' : 'לא חזר', location.pathname);
+    }
+
+    if (!closeConfirmed) {
+      console.warn(
+        'לא ניתן היה לחזור בבטחה לטבלה. הנתונים שכבר נקראו יורדו ולא תיפתח שורה נוספת.',
+        location.href
+      );
     }
 
     if (closeConfirmed) {

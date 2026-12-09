@@ -3,6 +3,22 @@ import { describe, it } from "node:test";
 import { parseAutomationsImportContent, resolveAutomationImportRows } from "./automation-import";
 
 describe("automation CSV import", () => {
+  it("imports the other rows and lists those the exporter failed to read", () => {
+    const csv = [
+      "index,trigger_type,action_type,users,rule_preview,action_preview,needs_review,export_error",
+      "1,נפתחת קריאה,משתמשים משוייכים,ישראל,,ישראל,no,",
+      "2,,,,,,yes,שדה המשתמשים נמצא במודל אך לא נמצאו בו משתמשים מסומנים.",
+    ].join("\n");
+    const parsed = parseAutomationsImportContent(csv, "automations.csv");
+    assert.ok(!("error" in parsed), JSON.stringify(parsed));
+    assert.equal(parsed.rows.length, 1);
+    assert.equal(parsed.rows[0]?.sourceIndex, "1");
+    assert.match(parsed.notices[0] ?? "", /1 אוטומציות לא יועלו/);
+    assert.match(parsed.notices[0] ?? "", /שורה 3 \(אוטומציה #2\): שדה המשתמשים/);
+    const onlyFailed = parseAutomationsImportContent([csv.split("\n")[0], csv.split("\n")[2]].join("\n"), "automations.csv");
+    assert.ok("error" in onlyFailed && onlyFailed.error === "invalidRow");
+  });
+
   it("imports 'not seen for' triggers with a delay column", () => {
     const csv = [
       "index,trigger_type,action_type,users,rule_preview,action_preview,needs_review,delay",

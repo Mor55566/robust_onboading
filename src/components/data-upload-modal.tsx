@@ -452,7 +452,7 @@ export function DataUploadModal<T>({
           ) : null}
 
           {error ? (
-            <p className="banner-error" role="alert">
+            <p className="banner-error whitespace-pre-line" role="alert">
               {error}
             </p>
           ) : null}
@@ -460,7 +460,7 @@ export function DataUploadModal<T>({
           {hasPreview ? (
             <div className="space-y-3">
               {parseNotices.map((notice) => (
-                <p key={notice} className="banner-error" role="status">
+                <p key={notice} className="banner-error whitespace-pre-line" role="status">
                   {notice}
                 </p>
               ))}

@@ -4,13 +4,11 @@
 // at all (only updateComplexAction, which edits an existing row; see
 // src/app/actions/admin.ts). Modeled on the closest existing pattern,
 // createChainAction in with_robust_app's src/app/actions/chains.ts (same
-// auth/validation shape), plus src/lib/agents-db.ts's new
-// seedDefaultAgentsForComplex for the "copy default agents" step.
+// auth/validation shape).
 
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { seedDefaultAgentsForComplex } from "@/lib/agents-db";
 import { seedDefaultCategoriesForComplex } from "@/lib/default-categories";
 import { seedFormsForComplex } from "@/lib/forms-seed";
 import { grantChainUsersAccessToNewComplex } from "@/lib/chain-permissions";
@@ -27,7 +25,6 @@ export type CreateComplexState = {
   error?: string;
   complex?: { id: string; name: string };
   building?: { id: string; name: string };
-  seededAgents?: number;
   seededCategories?: number;
   seededForms?: number;
   /** A CBRE complex was created but copying its forms failed. */
@@ -157,12 +154,9 @@ export async function createComplexAction(
     await grantChainUsersAccessToNewComplex(complexId, chainId);
   }
 
-  let seededAgents = 0;
-  try {
-    seededAgents = await seedDefaultAgentsForComplex(complexId, chainId, user.id);
-  } catch (error) {
-    console.error("seedDefaultAgentsForComplex failed:", error);
-  }
+  // Default agents are no longer copied into a new complex: only the AI
+  // package (below) is set up. seedDefaultAgentsForComplex stays in
+  // src/lib/agents-db.ts in case it is wanted again.
 
   let seededCategories = 0;
   try {
@@ -201,7 +195,6 @@ export async function createComplexAction(
   return {
     complex: { id: complexId, name: complexName },
     building,
-    seededAgents,
     seededCategories,
     seededForms,
     formsError,

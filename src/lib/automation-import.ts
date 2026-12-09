@@ -146,7 +146,7 @@ function parsePriorities(value: string): AutomationImportRow["priorities"] {
 export function parseAutomationsImportContent(
   content: string,
   fileName: string,
-): { rows: AutomationImportRow[] } | { error: ImportParseError; message?: string } {
+): { rows: AutomationImportRow[]; notices: string[] } | { error: ImportParseError; message?: string } {
   const raw = parseRawRows(content, fileName);
   if ("error" in raw) return raw;
   const header = raw.rows[0]!.map(normalizeHeader);
@@ -156,10 +156,20 @@ export function parseAutomationsImportContent(
     if (indexes[required] < 0) return { error: "invalid" };
   }
 
+  // Rows the exporter failed to read carry its error in export_error: they are
+  // left out of the import and listed in a notice so they can be added by hand.
+  const exportErrorIndex = indexOf("export_error");
+  const failed: string[] = [];
   const rows: AutomationImportRow[] = [];
   for (let i = 1; i < raw.rows.length; i += 1) {
     const cells = raw.rows[i]!;
     if (cells.every((cell) => !cell.trim())) continue;
+    const exportError = exportErrorIndex >= 0 ? (cells[exportErrorIndex] ?? "").trim() : "";
+    if (exportError) {
+      const sourceIndex = indexes.index >= 0 ? (cells[indexes.index] ?? "").trim() : "";
+      failed.push(`שורה ${i + 1}${sourceIndex ? ` (אוטומציה #${sourceIndex})` : ""}: ${exportError}`);
+      continue;
+    }
     const get = (key: typeof HEADERS[number]) => indexes[key] >= 0 ? (cells[indexes[key]] ?? "").trim() : "";
     const triggerType = parseTrigger(get("trigger_type"));
     const actionType = parseAction(get("action_type"));
@@ -222,7 +232,16 @@ export function parseAutomationsImportContent(
       incompleteReason,
     });
   }
-  return rows.length ? { rows } : { error: "empty" };
+  const notices = failed.length
+    ? [
+        `שימו לב: ${failed.length} אוטומציות לא יועלו, כי הסקריפט לא הצליח לקרוא אותן. ` +
+          "יש להגדיר אותן ידנית במערכת אחרי הייבוא:\n" + failed.join("\n"),
+      ]
+    : [];
+  if (!rows.length) {
+    return failed.length ? { error: "invalidRow", message: notices[0] } : { error: "empty" };
+  }
+  return { rows, notices };
 }
 
 function normalize(value: string) {

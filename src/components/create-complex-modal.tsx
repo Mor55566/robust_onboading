@@ -26,7 +26,6 @@ export function CreateComplexModal({
   onClose: () => void;
   onCreated: (
     complex: { id: string; name: string },
-    seededAgents: number,
     aiPackage: { enabled: boolean; error?: string },
     forms: { seeded: number; error?: string },
   ) => void;
@@ -50,7 +49,7 @@ export function CreateComplexModal({
 
   useEffect(() => {
     if (state.complex) {
-      onCreated(state.complex, state.seededAgents ?? 0, {
+      onCreated(state.complex, {
         enabled: state.aiPackageEnabled ?? false,
         error: state.aiPackageError,
       }, { seeded: state.seededForms ?? 0, error: state.formsError });
@@ -165,7 +164,7 @@ export function CreateComplexModal({
             </div>
           </fieldset>
           <p className="text-xs text-[var(--text-muted)]">
-            סוכני ברירת המחדל של המערכת (ורשת, אם נבחרה) וקטגוריות ברירת המחדל יועתקו אוטומטית למתחם החדש.
+            קטגוריות ברירת המחדל יועתקו אוטומטית למתחם החדש. סוכנים לא מועתקים.
           </p>
           {state.error ? (
             <p className="banner-error" role="alert">

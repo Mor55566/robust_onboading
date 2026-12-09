@@ -45,14 +45,10 @@ export function ComplexHeaderSelect() {
         open={modalOpen}
         chains={chains}
         onClose={() => setModalOpen(false)}
-        onCreated={(complex, seededAgents, aiPackage, forms) => {
+        onCreated={(complex, aiPackage, forms) => {
           addComplex(complex);
           setModalOpen(false);
-          const parts = [
-            seededAgents > 0
-              ? `"${complex.name}" נוצר, ${seededAgents} סוכני ברירת מחדל הועתקו.`
-              : `"${complex.name}" נוצר.`,
-          ];
+          const parts = [`"${complex.name}" נוצר.`];
           if (forms.error) parts.push(`הטפסים לא הועתקו: ${forms.error}`);
           else if (forms.seeded > 0) parts.push(`${forms.seeded} טפסים הועתקו.`);
           if (aiPackage.error) parts.push(`חבילת ה-AI לא הופעלה: ${aiPackage.error}`);

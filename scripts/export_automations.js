@@ -362,6 +362,7 @@
       "index", "event", "trigger_type", "priorities", "buildings",
       "categories", "floors", "areas", "equipment", "action_type",
       "users", "rule_preview", "action_preview", "hidden_values", "needs_review",
+      "export_error",
     ];
     const escape = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
     return [columns.join(","), ...rows.map((row) => columns.map((key) => escape(row[key])).join(","))]
@@ -441,9 +442,29 @@
       return withSubmitBlocked(async () => {
         const items = assertSafePage();
         const rows = [];
+        const errorRow = (index, message) => ({
+          ...rowSummary(items[index], index),
+          needs_review: "yes",
+          export_error: message,
+        });
         console.info(`מתחיל סריקה: 0 נסרקו, ${items.length} נשארו.`);
         for (let index = 0; index < items.length; index += 1) {
-          rows.push(await readItem(items[index], index));
+          try {
+            rows.push(await readItem(items[index], index));
+          } catch (error) {
+            const message = clean(error?.message ?? error);
+            console.warn(`שגיאה באוטומציה #${index + 1}; ממשיך לבאה:`, error);
+            rows.push(errorRow(index, message));
+            // A modal left open would make every following click unsafe: stop here,
+            // mark the rest as not exported, and still download what was collected.
+            if (document.querySelector(CONFIG.modalSelector)) {
+              console.error("מודל נשאר פתוח לאחר השגיאה; הסריקה נעצרת. יש לסגור אותו ידנית.");
+              for (let rest = index + 1; rest < items.length; rest += 1) {
+                rows.push(errorRow(rest, "הסריקה נעצרה לפני אוטומציה זו (מודל נשאר פתוח)."));
+              }
+              break;
+            }
+          }
           const scanned = index + 1;
           const remaining = items.length - scanned;
           console.info(`התקדמות: ${scanned} נסרקו, ${remaining} נשארו.`);
@@ -451,6 +472,13 @@
         }
         downloadCsv(rows);
         console.table(rows);
+        const failed = rows.filter((row) => row.export_error);
+        if (failed.length) {
+          console.warn(
+            `${failed.length} אוטומציות נכשלו וסומנו בעמודה export_error בקובץ:`,
+            failed.map((row) => `#${row.index}: ${row.export_error}`),
+          );
+        }
         console.info("קובץ ה-CSV הורד. לא נשלח ולא שונה מידע באתר.");
         return rows;
       });
