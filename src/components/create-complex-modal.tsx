@@ -1,8 +1,17 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { startTransition, useActionState, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { createComplexAction, type CreateComplexState } from "@/app/actions/complexes";
+import { createComplexAction, listAiPlansAction, type CreateComplexState } from "@/app/actions/complexes";
+import type { AiPlanOption } from "@/lib/ai-package";
+
+const PERIOD_LABELS: Record<string, string> = { monthly: "לחודש", yearly: "לשנה", annual: "לשנה" };
+
+function formatPlan(plan: AiPlanOption): string {
+  const period = PERIOD_LABELS[plan.period] ?? plan.period;
+  const credits = plan.aiCredits != null ? ` · ${plan.aiCredits.toLocaleString("he-IL")} קרדיטים` : "";
+  return `${plan.name} — $${plan.priceUsd.toLocaleString("en-US")} ${period}${credits}`;
+}
 
 const initialState: CreateComplexState = {};
 
@@ -23,6 +32,21 @@ export function CreateComplexModal({
   ) => void;
 }) {
   const [state, action, pending] = useActionState(createComplexAction, initialState);
+  const [plans, setPlans] = useState<AiPlanOption[] | null>(null);
+  const [plansError, setPlansError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    listAiPlansAction().then((result) => {
+      if (cancelled) return;
+      setPlans(result.plans ?? []);
+      setPlansError(result.error ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (state.complex) {
@@ -53,7 +77,18 @@ export function CreateComplexModal({
         <h2 id="create-complex-title" className="mb-4 text-lg font-semibold">
           מתחם חדש
         </h2>
-        <form key={open ? "open" : "closed"} action={action} className="space-y-4">
+        <form
+          key={open ? "open" : "closed"}
+          // Submitted by hand rather than through `action={...}`: a form action
+          // resets every field after it runs, which wiped what was typed
+          // whenever the server came back with an error.
+          onSubmit={(event) => {
+            event.preventDefault();
+            const formData = new FormData(event.currentTarget);
+            startTransition(() => action(formData));
+          }}
+          className="space-y-4"
+        >
           <div className="space-y-1.5">
             <label htmlFor="new-complex-name" className="field-label">
               שם המתחם
@@ -88,24 +123,32 @@ export function CreateComplexModal({
               ))}
             </select>
           </div>
-          <fieldset className="space-y-2">
-            <legend className="field-label">
-              להוסיף חבילת AI? <span aria-hidden="true">*</span>
-            </legend>
+          <div className="space-y-1.5">
+            <label htmlFor="new-complex-ai-plan" className="field-label">
+              חבילת AI <span aria-hidden="true">*</span>
+            </label>
+            <select
+              id="new-complex-ai-plan"
+              name="ai_package"
+              defaultValue=""
+              required
+              disabled={plans === null}
+            >
+              <option value="" disabled>
+                {plans === null ? "טוען חבילות…" : "בחרו חבילה…"}
+              </option>
+              <option value="none">ללא חבילת AI</option>
+              {(plans ?? []).map((plan) => (
+                <option key={plan.id} value={plan.id}>
+                  {formatPlan(plan)}
+                </option>
+              ))}
+            </select>
             <p className="text-xs text-[var(--text-muted)]">
-              סוכני AI, ניתוח מסמכים ופתיחת קריאה מהירה, בתוכנית החודשית הרגילה.
+              סוכני AI, ניתוח מסמכים ופתיחת קריאה מהירה.
             </p>
-            <div className="flex gap-4">
-              <label className="flex items-center gap-2 text-sm">
-                <input type="radio" name="ai_package" value="yes" required />
-                כן, להוסיף
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="radio" name="ai_package" value="no" required />
-                לא
-              </label>
-            </div>
-          </fieldset>
+            {plansError ? <p className="banner-error">{plansError}</p> : null}
+          </div>
           <fieldset className="space-y-3 border-t border-[var(--border)] pt-4">
             <legend className="text-sm font-semibold">בניין ראשון</legend>
             <div className="space-y-1.5">

@@ -14,7 +14,13 @@ import { seedDefaultAgentsForComplex } from "@/lib/agents-db";
 import { seedDefaultCategoriesForComplex } from "@/lib/default-categories";
 import { seedFormsForComplex } from "@/lib/forms-seed";
 import { grantChainUsersAccessToNewComplex } from "@/lib/chain-permissions";
-import { aiPackagePoliciesInstalled, defaultAiPlanExists, enableAiPackage } from "@/lib/ai-package";
+import {
+  aiPackagePoliciesInstalled,
+  aiPlanIsActive,
+  enableAiPackage,
+  listActiveAiPlans,
+  type AiPlanOption,
+} from "@/lib/ai-package";
 import { getDictionary } from "@/i18n/get-dictionary";
 
 export type CreateComplexState = {
@@ -89,21 +95,25 @@ export async function createComplexAction(
     }
   }
 
-  // The AI package question is required: "yes" or "no", never left blank.
-  const aiPackageAnswer = parsed.data.aiPackage;
-  if (aiPackageAnswer !== "yes" && aiPackageAnswer !== "no") {
+  // The AI package choice is required: "none" or the id of an ai_plans row,
+  // never left blank.
+  const aiPackageAnswer = parsed.data.aiPackage ?? "";
+  if (!aiPackageAnswer) {
     return { error: dict.errors.aiPackageRequired };
   }
-  const withAiPackage = aiPackageAnswer === "yes";
+  const aiPlanId = aiPackageAnswer === "none" ? null : aiPackageAnswer;
+  if (aiPlanId && !z.string().uuid().safeParse(aiPlanId).success) {
+    return { error: dict.errors.invalidInput };
+  }
 
   // Check up front that the package can be turned on, so a "yes" that would
   // fail never leaves a new complex without it.
-  if (withAiPackage) {
+  if (aiPlanId) {
     try {
       if (!(await aiPackagePoliciesInstalled())) {
         return { error: dict.propertySettings.migrationRequired };
       }
-      if (!(await defaultAiPlanExists())) {
+      if (!(await aiPlanIsActive(aiPlanId))) {
         return { error: dict.propertySettings.planMissing };
       }
     } catch (error) {
@@ -178,9 +188,9 @@ export async function createComplexAction(
 
   let aiPackageEnabled = false;
   let aiPackageError: string | undefined;
-  if (withAiPackage) {
+  if (aiPlanId) {
     try {
-      aiPackageEnabled = await enableAiPackage(complexId, user.id);
+      aiPackageEnabled = await enableAiPackage(complexId, user.id, aiPlanId);
       if (!aiPackageEnabled) aiPackageError = dict.propertySettings.planMissing;
     } catch (error) {
       console.error("enableAiPackage failed:", error);
@@ -198,4 +208,16 @@ export async function createComplexAction(
     aiPackageEnabled,
     aiPackageError,
   };
+}
+
+/** The active AI plans (agents database's ai_plans) for the new-complex form. */
+export async function listAiPlansAction(): Promise<{ error?: string; plans?: AiPlanOption[] }> {
+  const [user, dict] = await Promise.all([requireUser(), getDictionary()]);
+  if (user.role !== "super_admin") return { error: dict.errors.unauthorized };
+  try {
+    return { plans: await listActiveAiPlans() };
+  } catch (error) {
+    console.error("listAiPlansAction", error);
+    return { error: dict.errors.databaseUnavailable };
+  }
 }

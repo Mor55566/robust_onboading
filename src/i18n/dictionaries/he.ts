@@ -1740,7 +1740,7 @@ export const he: Dictionary = {
     addressRequired: "כתובת נדרשת",
     invalidComplex: "יש לבחור מתחם תקין",
     invalidChain: "יש לבחור רשת תקינה",
-    aiPackageRequired: "יש לבחור האם להוסיף את חבילת ה-AI",
+    aiPackageRequired: "יש לבחור חבילת AI (או ללא חבילה)",
     squareMetersInvalid: "יש להזין ערך תקין למטרים רבועים",
     displayNameRequired: "שם תצוגה נדרש",
     passwordMin: "הסיסמה חייבת להכיל לפחות 8 תווים",
