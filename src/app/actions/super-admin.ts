@@ -2953,6 +2953,12 @@ export async function importScheduledMissionsAction(
       const startDayOfMonth = row.schedule.startDayOfMonth ?? null;
       const startMonth = row.schedule.startMonth ?? null;
       const endWeekday = row.schedule.endWeekday ?? null;
+      // Daily open/close hours from the frequency ("יומית 6:00-17:00"); the
+      // file is the source of truth, so no hours clears them.
+      const toTime = (hour: number | null | undefined) =>
+        hour == null ? null : `${String(hour).padStart(2, "0")}:00`;
+      const startTime = frequency === "day" ? toTime(row.schedule.startHour) : null;
+      const endTime = frequency === "day" ? toTime(row.schedule.endHour) : null;
 
       if (existingMissionId) {
         queries.push(sql`
@@ -2988,6 +2994,8 @@ export async function importScheduledMissionsAction(
             start_day_of_month = COALESCE(${startDayOfMonth}::smallint, start_day_of_month),
             start_month = COALESCE(${startMonth}::smallint, start_month),
             end_weekday = COALESCE(${endWeekday}::smallint, end_weekday),
+            start_time = ${startTime}::time,
+            end_time = ${endTime}::time,
             skip_holidays = ${row.skipHolidays},
             paused_at = CASE
               WHEN ${row.isPaused}::boolean IS NULL THEN paused_at
@@ -3051,6 +3059,8 @@ export async function importScheduledMissionsAction(
             start_day_of_month,
             start_month,
             end_weekday,
+            start_time,
+            end_time,
             skip_holidays,
             paused_at
           )
@@ -3064,6 +3074,8 @@ export async function importScheduledMissionsAction(
             ${startDayOfMonth}::smallint,
             ${startMonth}::smallint,
             ${endWeekday}::smallint,
+            ${startTime}::time,
+            ${endTime}::time,
             ${row.skipHolidays},
             CASE WHEN ${row.isPaused}::boolean THEN now() ELSE NULL END
           )

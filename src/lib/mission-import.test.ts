@@ -573,6 +573,23 @@ describe("scheduled missions CSV import", () => {
     assert.deepEqual(schedule.weekdays, [0, 1, 2, 3, 4]);
   });
 
+  it("parses daily open/close hours", () => {
+    for (const value of ["יומית6:00-17:00", "יומית 06:00 - 17:00", "daily 6-17:00"]) {
+      const schedule = tryParseMissionFrequency(value);
+      assert.equal(schedule?.frequency, "day", value);
+      assert.equal(schedule?.startHour, 6, value);
+      assert.equal(schedule?.endHour, 17, value);
+    }
+    const withDays = tryParseMissionFrequency("יומית: (א׳;ב׳) 6:00-17:00");
+    assert.deepEqual(withDays?.weekdays, [0, 1]);
+    assert.equal(withDays?.startHour, 6);
+    assert.equal(tryParseMissionFrequency("יומית")?.startHour, undefined);
+    // Unusable hours, or hours on a non-daily frequency, are rejected.
+    assert.equal(tryParseMissionFrequency("יומית 6:30-17:00"), null);
+    assert.equal(tryParseMissionFrequency("יומית 17:00-6:00"), null);
+    assert.equal(tryParseMissionFrequency("שבועית 6:00-17:00"), null);
+  });
+
   it("parses weekly frequency with a Hebrew weekday", () => {
     const schedule = parseMissionFrequency("שבועית: ראשון");
     assert.equal(schedule.frequency, "week");

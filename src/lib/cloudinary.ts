@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { v2 as cloudinary, type UploadApiResponse } from "cloudinary";
+import { fitImageToLimits, isCompressibleImageMime } from "@/lib/image-compress";
 import { compressPdfToFit } from "@/lib/pdf-compress";
 import {
   MAX_ATTACHMENT_BYTES,
@@ -417,6 +418,15 @@ const CLOUDINARY_MAX_FILE_BYTES =
     ? Number(process.env.CLOUDINARY_MAX_FILE_BYTES)
     : 10 * 1024 * 1024 - 64 * 1024;
 
+/**
+ * Largest image (width × height) the account accepts (Free plan: 25
+ * megapixels). Set CLOUDINARY_MAX_IMAGE_PIXELS after upgrading the plan.
+ */
+const CLOUDINARY_MAX_IMAGE_PIXELS =
+  Number(process.env.CLOUDINARY_MAX_IMAGE_PIXELS) > 0
+    ? Number(process.env.CLOUDINARY_MAX_IMAGE_PIXELS)
+    : 25_000_000;
+
 /** Stable public_id for an imported file, derived from its source URL. */
 function importPublicId(
   url: string,
@@ -493,11 +503,11 @@ async function uploadAttachmentFromUrl(
   }
 
   const sourceFileName = fileNameFromUrl(url);
-  const mimeType = mimeFromContentType(
+  let mimeType = mimeFromContentType(
     response!.headers.get("content-type"),
     sourceFileName,
   );
-  const fileName = fileNameForMime(sourceFileName, mimeType);
+  let fileName = fileNameForMime(sourceFileName, mimeType);
   if (buffer!.byteLength === 0) {
     throw new CloudinaryUploadError(`Empty image download: ${url}`, {
       retryable: false,
@@ -528,6 +538,26 @@ async function uploadAttachmentFromUrl(
       );
     }
     buffer = compressed;
+  }
+
+  // Photos and scanned plans hit the same plan limits (size and megapixels):
+  // re-encode / scale them to fit instead of failing the whole document.
+  if (resourceType === "image" && isCompressibleImageMime(mimeType)) {
+    const fitted = await fitImageToLimits(buffer!, {
+      maxBytes: CLOUDINARY_MAX_FILE_BYTES,
+      maxPixels: CLOUDINARY_MAX_IMAGE_PIXELS,
+    });
+    if (!fitted) {
+      throw new CloudinaryUploadError(
+        `Image (${(buffer!.byteLength / 1024 / 1024).toFixed(1)}MB) could not be made to fit the Cloudinary plan limits: ${url}`,
+        { retryable: false },
+      );
+    }
+    if (fitted !== buffer!) {
+      buffer = fitted;
+      mimeType = "image/jpeg";
+      fileName = fileNameForMime(sourceFileName, mimeType);
+    }
   }
 
   try {

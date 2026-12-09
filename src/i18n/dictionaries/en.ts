@@ -238,7 +238,7 @@ export const en = {
     scheduledMissionsUploadMissingNextRun:
       "The file is missing the next run (next_run) for these missions, or it could not be read: {missions}. The export script could not read \"ריצה הבאה\" in Visitt, probably because Visitt changed. Do not upload this file — update the script and run the export again.",
     scheduledMissionsUploadUnknownFrequency:
-      "Row {row}: unknown frequency \"{frequency}\". Supported: daily, weekly, bi-weekly, monthly, bi-monthly, quarterly, semi-annual, yearly, or \"every N days/weeks/months\" (e.g. \"every 3 weeks\").",
+      "Row {row}: unknown frequency \"{frequency}\". Supported: daily, weekly, bi-weekly, monthly, bi-monthly, quarterly, semi-annual, yearly, or \"every N days/weeks/months\" (e.g. \"every 3 weeks\"). Daily missions can add whole-hour open/close times, e.g. \"daily 6:00-17:00\".",
     scheduledMissionsUploadInvalidRow:
       "Some rows are missing מזהה or שם.",
     scheduledMissionsUploadSuccess: "Imported {count} scheduled missions",

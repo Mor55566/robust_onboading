@@ -270,6 +270,10 @@ export type ParsedMissionSchedule = {
    * a weekly mission open a full week, until the day before it reopens.
    */
   endWeekday?: number | null;
+  /** Daily: hour (0-23) the mission opens, from "יומית 6:00-17:00" (null = start of day). */
+  startHour?: number | null;
+  /** Daily: hour (0-23) the mission closes (null = end of day). */
+  endHour?: number | null;
 };
 
 const SAMPLE_ROWS: Omit<MissionImportRow, "rowNumber">[] = [
@@ -626,11 +630,51 @@ const DEFAULT_IMPORT_SCHEDULE: ParsedMissionSchedule = {
 };
 
 /**
+ * Daily open/close hours written into the frequency, e.g. "יומית6:00-17:00"
+ * or "יומית 06:00 - 17:00". Returns the value without the hours, and the
+ * window; `invalid` when the hours are there but unusable (the app stores
+ * whole hours only, so minutes must be :00, and it must open before it closes).
+ */
+function extractHourWindow(value: string):
+  | { rest: string; window: { start: number; end: number } | null }
+  | "invalid" {
+  const match = value.match(
+    /(\d{1,2})(?::(\d{2}))?\s*[-–—]\s*(\d{1,2})(?::(\d{2}))?/,
+  );
+  // Needs at least one ":mm", so it can't take digits meant for something else.
+  if (!match || (match[2] === undefined && match[4] === undefined)) {
+    return { rest: value, window: null };
+  }
+  const start = Number(match[1]);
+  const end = Number(match[3]);
+  const minutesOk = [match[2], match[4]].every(
+    (m) => m === undefined || m === "00",
+  );
+  if (!minutesOk || start > 23 || end > 23 || start >= end) return "invalid";
+  const rest = (value.slice(0, match.index) + value.slice(match.index! + match[0].length))
+    .replace(/\s+/g, " ")
+    .trim();
+  return { rest, window: { start, end } };
+}
+
+/**
  * Schedule for an import frequency value. An empty value defaults to weekly;
  * a non-empty value that is not recognised returns null so the import rejects
  * the row instead of silently scheduling it weekly.
  */
 export function tryParseMissionFrequency(
+  value: string,
+): ParsedMissionSchedule | null {
+  const hours = extractHourWindow(value);
+  if (hours === "invalid") return null;
+  const schedule = parseFrequencyWithoutHours(hours.rest);
+  if (!hours.window) return schedule;
+  // Open/close hours only exist for daily missions; reject rather than drop them.
+  if (!schedule || schedule.frequency !== "day") return null;
+  return { ...schedule, startHour: hours.window.start, endHour: hours.window.end };
+}
+
+function parseFrequencyWithoutHours(
   value: string,
 ): ParsedMissionSchedule | null {
   const { base, weekdaySuffix } = splitFrequencyValue(value);

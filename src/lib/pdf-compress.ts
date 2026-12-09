@@ -1,4 +1,4 @@
-import { inflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 import { PDFDocument, PDFName, PDFNumber, PDFRawStream, type PDFRef } from "pdf-lib";
 import sharp from "sharp";
 
@@ -45,6 +45,46 @@ function readImage(stream: PDFRawStream): SourceImage | null {
 }
 
 /**
+ * Re-save a PDF without changing its content: object streams, and every
+ * plain or Flate stream (without predictors) deflated at the highest level.
+ * Null when the PDF can't be read.
+ */
+export async function repackPdfLossless(input: Buffer): Promise<Buffer | null> {
+  let doc: PDFDocument;
+  try {
+    doc = await PDFDocument.load(input, { ignoreEncryption: true, updateMetadata: false });
+  } catch {
+    return null;
+  }
+  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    const dict = obj.dict;
+    if (dict.get(PDFName.of("DecodeParms"))) continue;
+    const filter = dict.get(PDFName.of("Filter"))?.toString();
+    let data: Buffer;
+    if (!filter) {
+      data = Buffer.from(obj.contents);
+    } else if (filter === "/FlateDecode") {
+      try {
+        data = inflateSync(obj.contents);
+      } catch {
+        continue;
+      }
+    } else {
+      continue;
+    }
+    const deflated = deflateSync(data, { level: 9, memLevel: 9 });
+    if (deflated.byteLength >= obj.contents.byteLength) continue;
+    const next = dict.clone(doc.context);
+    next.set(PDFName.of("Filter"), PDFName.of("FlateDecode"));
+    next.set(PDFName.of("Length"), PDFNumber.of(deflated.byteLength));
+    doc.context.assign(ref, PDFRawStream.of(next, new Uint8Array(deflated)));
+  }
+  const output = Buffer.from(await doc.save({ useObjectStreams: true }));
+  return output.byteLength < input.byteLength ? output : input;
+}
+
+/**
  * Re-encode the scanned images inside a PDF (JPEG or 8-bit Flate bitmaps) so the
  * file fits under `maxBytes`, keeping it a PDF with its text and layout.
  * Steps down resolution and quality until it fits. Returns null when even the
@@ -55,6 +95,11 @@ export async function compressPdfToFit(
   maxBytes: number,
 ): Promise<Buffer | null> {
   if (input.byteLength <= maxBytes) return input;
+
+  // Lossless first: vector plans (CAD exports) often shrink enough just by
+  // packing objects and deflating streams, with nothing lost.
+  const lossless = await repackPdfLossless(input);
+  if (lossless && lossless.byteLength <= maxBytes) return lossless;
 
   // Long side in pixels (~2200px is ≈190 DPI on A4) and JPEG quality.
   const steps = [
