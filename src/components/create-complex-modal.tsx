@@ -15,13 +15,21 @@ export function CreateComplexModal({
   open: boolean;
   chains: { id: string; name: string }[];
   onClose: () => void;
-  onCreated: (complex: { id: string; name: string }, seededAgents: number) => void;
+  onCreated: (
+    complex: { id: string; name: string },
+    seededAgents: number,
+    aiPackage: { enabled: boolean; error?: string },
+    forms: { seeded: number; error?: string },
+  ) => void;
 }) {
   const [state, action, pending] = useActionState(createComplexAction, initialState);
 
   useEffect(() => {
     if (state.complex) {
-      onCreated(state.complex, state.seededAgents ?? 0);
+      onCreated(state.complex, state.seededAgents ?? 0, {
+        enabled: state.aiPackageEnabled ?? false,
+        error: state.aiPackageError,
+      }, { seeded: state.seededForms ?? 0, error: state.formsError });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
@@ -80,6 +88,24 @@ export function CreateComplexModal({
               ))}
             </select>
           </div>
+          <fieldset className="space-y-2">
+            <legend className="field-label">
+              להוסיף חבילת AI? <span aria-hidden="true">*</span>
+            </legend>
+            <p className="text-xs text-[var(--text-muted)]">
+              סוכני AI, ניתוח מסמכים ופתיחת קריאה מהירה, בתוכנית החודשית הרגילה.
+            </p>
+            <div className="flex gap-4">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="radio" name="ai_package" value="yes" required />
+                כן, להוסיף
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="radio" name="ai_package" value="no" required />
+                לא
+              </label>
+            </div>
+          </fieldset>
           <fieldset className="space-y-3 border-t border-[var(--border)] pt-4">
             <legend className="text-sm font-semibold">בניין ראשון</legend>
             <div className="space-y-1.5">

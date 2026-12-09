@@ -1745,6 +1745,7 @@ export const en = {
     addressRequired: "Address is required",
     invalidComplex: "Select a valid complex",
     invalidChain: "Select a valid chain",
+    aiPackageRequired: "Choose whether to add the AI package",
     squareMetersInvalid: "Enter a valid square meters value",
     displayNameRequired: "Display name is required",
     passwordMin: "Password must be at least 8 characters",

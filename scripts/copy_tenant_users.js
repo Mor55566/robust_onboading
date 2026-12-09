@@ -274,14 +274,52 @@
     }, 'טעינת אנשי קשר או מצב אין אנשי קשר');
   }
 
-  async function returnToTenants() {
-    const matches = [
-      ...document.querySelectorAll('a[href="/tenants"]')
-    ].filter(link =>
-      link.getClientRects().length > 0 &&
-      link.textContent.trim() === 'דיירים' &&
-      link.querySelector('use[href="#Arrow_Right_16x16"]')
+  // Goes back to the exact list URL the tenant was opened from, so the
+  // list keeps its filters (the breadcrumb opens the default view, which
+  // showed fewer tenants). Opening the contacts tab may add a history
+  // entry, so step back at most three times. Falls back to the breadcrumb.
+  async function returnToTenants(listUrl) {
+    for (let step = 0; step < 3 && location.href !== listUrl; step++) {
+      const before = location.href;
+      history.back();
+      const deadline = Date.now() + 5000;
+      while (location.href === before && Date.now() < deadline) {
+        await sleep(100);
+      }
+    }
+
+    if (location.href === listUrl) {
+      await waitFor(() => {
+        const grid = one(GRID);
+        return grid?.querySelector(
+          '[role="gridcell"][aria-colindex="2"]'
+        );
+      }, 'חזרה לרשימת הדיירים');
+
+      await sleep(300);
+      return;
+    }
+
+    console.warn('החזרה אחורה לא הגיעה לרשימה; חוזר דרך הקישור "דיירים".');
+    // The profile's breadcrumb "דיירים › <name>" links back to the list.
+    // Older Visitt markup had no test id but an arrow icon; the sidebar's
+    // "דיירים" link has neither, so it is never matched.
+    const visibleBackLinks = selector =>
+      [...document.querySelectorAll(selector)].filter(link =>
+        link.getClientRects().length > 0 &&
+        link.getAttribute('href') === '/tenants' &&
+        link.textContent.trim() === 'דיירים'
+      );
+
+    let matches = visibleBackLinks(
+      'a[data-test-id="tenant-profile-breadcrumb-tenants"]'
     );
+
+    if (!matches.length) {
+      matches = visibleBackLinks('a[href="/tenants"]').filter(link =>
+        link.querySelector('use[href="#Arrow_Right_16x16"]')
+      );
+    }
 
     if (matches.length !== 1) {
       throw new Error(
@@ -370,6 +408,7 @@
         `${state.completed.length + 1} מתוך ${state.tenants.length}`
       );
 
+      const listUrl = location.href;
       cell.scrollIntoView({ block: 'center' });
       await sleep(150);
       cell.click();
@@ -419,12 +458,11 @@
       }
 
       progress(state);
-      await returnToTenants();
+      await returnToTenants(listUrl);
 
-      const expected = expectedCount(getGrid());
-      if (expected !== null && expected !== state.tenants.length) {
-        throw new Error('רשימת הדיירים השתנתה במהלך האיסוף.');
-      }
+      // The list loads its first 40 rows and the rest on scroll, so its row
+      // count right after returning is not the total. The next lookup
+      // scrolls the list, and stops with the tenant's name if it is missing.
     }
 
     downloadCSV(state.contacts);

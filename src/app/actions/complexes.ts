@@ -14,6 +14,7 @@ import { seedDefaultAgentsForComplex } from "@/lib/agents-db";
 import { seedDefaultCategoriesForComplex } from "@/lib/default-categories";
 import { seedFormsForComplex } from "@/lib/forms-seed";
 import { grantChainUsersAccessToNewComplex } from "@/lib/chain-permissions";
+import { aiPackagePoliciesInstalled, defaultAiPlanExists, enableAiPackage } from "@/lib/ai-package";
 import { getDictionary } from "@/i18n/get-dictionary";
 
 export type CreateComplexState = {
@@ -23,6 +24,11 @@ export type CreateComplexState = {
   seededAgents?: number;
   seededCategories?: number;
   seededForms?: number;
+  /** A CBRE complex was created but copying its forms failed. */
+  formsError?: string;
+  aiPackageEnabled?: boolean;
+  /** The complex was created but turning its AI package on failed. */
+  aiPackageError?: string;
 };
 
 const createComplexSchema = z.object({
@@ -32,7 +38,11 @@ const createComplexSchema = z.object({
   chainId: z.string().trim().optional(),
   buildingName: z.string().trim().min(1),
   buildingAddress: z.string().trim().optional(),
+  aiPackage: z.string().optional(),
 });
+
+/** Only complexes in the CBRE chain start with the template complex's forms. */
+const CBRE_CHAIN_ID = "c152d9c1-cf5b-400b-a33a-0d35ee12391f";
 
 export async function createComplexAction(
   _prev: CreateComplexState,
@@ -50,6 +60,7 @@ export async function createComplexAction(
     chainId: formData.get("chain_id") ?? undefined,
     buildingName: formData.get("building_name"),
     buildingAddress: formData.get("building_address") ?? undefined,
+    aiPackage: formData.get("ai_package") ?? undefined,
   });
   if (!parsed.success) {
     return { error: dict.errors.nameRequired };
@@ -75,6 +86,29 @@ export async function createComplexAction(
     const parsedChainId = z.string().uuid().safeParse(chainId);
     if (!parsedChainId.success) {
       return { error: dict.errors.invalidInput };
+    }
+  }
+
+  // The AI package question is required: "yes" or "no", never left blank.
+  const aiPackageAnswer = parsed.data.aiPackage;
+  if (aiPackageAnswer !== "yes" && aiPackageAnswer !== "no") {
+    return { error: dict.errors.aiPackageRequired };
+  }
+  const withAiPackage = aiPackageAnswer === "yes";
+
+  // Check up front that the package can be turned on, so a "yes" that would
+  // fail never leaves a new complex without it.
+  if (withAiPackage) {
+    try {
+      if (!(await aiPackagePoliciesInstalled())) {
+        return { error: dict.propertySettings.migrationRequired };
+      }
+      if (!(await defaultAiPlanExists())) {
+        return { error: dict.propertySettings.planMissing };
+      }
+    } catch (error) {
+      console.error("AI package pre-check failed:", error);
+      return { error: dict.errors.databaseUnavailable };
     }
   }
 
@@ -127,13 +161,31 @@ export async function createComplexAction(
     console.error("seedDefaultCategoriesForComplex failed:", error);
   }
 
-  // Forms are copied from the template complex by robust_form, best-effort
-  // like the other seeds: a failure never undoes the new complex.
+  // CBRE complexes get the template complex's forms, copied by robust_form.
+  // A failure never undoes the new complex, but it is reported back so it
+  // isn't missed.
   let seededForms = 0;
-  try {
-    seededForms = await seedFormsForComplex(complexId, complexName, user.id);
-  } catch (error) {
-    console.error("seedFormsForComplex failed:", error);
+  let formsError: string | undefined;
+  if (chainId === CBRE_CHAIN_ID) {
+    try {
+      seededForms = await seedFormsForComplex(complexId, complexName, user.id);
+      if (seededForms === 0) formsError = "no forms were copied";
+    } catch (error) {
+      console.error("seedFormsForComplex failed:", error);
+      formsError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  let aiPackageEnabled = false;
+  let aiPackageError: string | undefined;
+  if (withAiPackage) {
+    try {
+      aiPackageEnabled = await enableAiPackage(complexId, user.id);
+      if (!aiPackageEnabled) aiPackageError = dict.propertySettings.planMissing;
+    } catch (error) {
+      console.error("enableAiPackage failed:", error);
+      aiPackageError = dict.errors.databaseUnavailable;
+    }
   }
 
   return {
@@ -142,5 +194,8 @@ export async function createComplexAction(
     seededAgents,
     seededCategories,
     seededForms,
+    formsError,
+    aiPackageEnabled,
+    aiPackageError,
   };
 }

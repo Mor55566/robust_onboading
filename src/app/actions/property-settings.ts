@@ -12,10 +12,8 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { agentsSql } from "@/lib/agents-db";
+import { aiPackagePoliciesInstalled as superAdminPoliciesInstalled, enableAiPackage } from "@/lib/ai-package";
 import { getDictionary } from "@/i18n/get-dictionary";
-
-/** The plan a new AI package starts on (Agent-engine's db/ai_usage_billing.sql). */
-const DEFAULT_AI_PLAN = "standard";
 
 export type AiPackageStatus = "active" | "blocked" | "none";
 
@@ -40,25 +38,6 @@ async function requireSuperAdminAction() {
 async function complexExists(complexId: string): Promise<boolean> {
   const rows = await sql`SELECT 1 FROM complexes WHERE id = ${complexId} LIMIT 1`;
   return rows.length > 0;
-}
-
-/**
- * Without the super_admin policies a super_admin's SELECT silently returns
- * no rows (looks like "no AI package") and every write is rejected, so the
- * page checks for them up front instead of showing a wrong "off".
- */
-async function superAdminPoliciesInstalled(): Promise<boolean> {
-  const rows = await agentsSql`
-    SELECT count(*)::int AS n
-    FROM pg_policy
-    WHERE polrelid = 'public.complex_ai_plans'::regclass
-      AND polname IN (
-        'complex_ai_plans_select_super_admin',
-        'complex_ai_plans_insert_super_admin',
-        'complex_ai_plans_update_super_admin'
-      )
-  `;
-  return (rows[0]?.n as number) === 3;
 }
 
 export async function getPropertySettingsAction(
@@ -123,22 +102,7 @@ export async function setAiPackageAction(params: {
     if (!(await complexExists(complexId))) return { error: auth.dict.errors.invalidInput };
 
     if (enabled) {
-      const inserted = await agentsSql`
-        INSERT INTO complex_ai_plans (complex_id, plan_id, status, created_by)
-        SELECT ${complexId}, id, 'active', ${auth.user.id}
-        FROM ai_plans
-        WHERE name = ${DEFAULT_AI_PLAN} AND is_active
-        ON CONFLICT (complex_id) WHERE status IN ('active', 'blocked') DO NOTHING
-        RETURNING id
-      `;
-      if (inserted.length === 0) {
-        const live = await agentsSql`
-          SELECT 1 FROM complex_ai_plans
-          WHERE complex_id = ${complexId} AND status IN ('active', 'blocked')
-          LIMIT 1
-        `;
-        if (live.length === 0) return { error: copy.planMissing };
-      }
+      if (!(await enableAiPackage(complexId, auth.user.id))) return { error: copy.planMissing };
     } else {
       await agentsSql`
         UPDATE complex_ai_plans

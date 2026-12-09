@@ -1748,6 +1748,7 @@ export const ru: Dictionary = {
     addressRequired: "Адрес обязателен",
     invalidComplex: "Выберите допустимый комплекс",
     invalidChain: "Выберите допустимую сеть",
+    aiPackageRequired: "Выберите, добавлять ли пакет AI",
     squareMetersInvalid: "Введите корректное значение квадратных метров",
     displayNameRequired: "Отображаемое имя обязательно",
     passwordMin: "Пароль должен содержать не менее 8 символов",
