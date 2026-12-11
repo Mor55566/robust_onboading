@@ -1225,6 +1225,8 @@ export type ExistingImportedAttachment = {
   file_name: string;
   mime_type: string;
   storage_url: string;
+  /** Set when the file lives in S3 (shared by every version that reuses it). */
+  storage_key?: string | null;
   external_id: string | null;
 };
 
@@ -1234,6 +1236,7 @@ export type ResolvedImportAttachment = FileAttachmentImportImage & {
     file_name: string;
     mime_type: string;
     storage_url: string;
+    storage_key: string | null;
   } | null;
 };
 
@@ -1421,6 +1424,7 @@ export function resolveFileAttachmentImportRows(options: {
                 file_name: stored.file_name || attachment.fileName,
                 mime_type: stored.mime_type || attachment.mimeType,
                 storage_url: stored.storage_url,
+                storage_key: stored.storage_key ?? null,
               }
             : null;
         if (attachmentId) {
@@ -1431,6 +1435,7 @@ export function resolveFileAttachmentImportRows(options: {
             file_name: attachment.fileName,
             mime_type: attachment.mimeType,
             storage_url: stored?.storage_url ?? "",
+            storage_key: stored?.storage_key ?? null,
             external_id: attachmentId,
           });
         }
@@ -1451,6 +1456,7 @@ export function resolveFileAttachmentImportRows(options: {
           file_name: attachment.fileName,
           mime_type: attachment.mimeType,
           storage_url: attachment.reuse?.storage_url ?? "",
+          storage_key: attachment.reuse?.storage_key ?? null,
           external_id: attachment.externalId,
         })),
     ]);

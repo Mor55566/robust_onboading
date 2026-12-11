@@ -1800,6 +1800,8 @@ export const he: Dictionary = {
     attachmentUploadFailed: "לא ניתן להעלות קבצים. נסו שוב.",
     attachmentNotFound: "הקובץ המצורף לא נמצא",
     attachmentDeleteFailed: "לא ניתן למחוק את הקובץ. נסו שוב.",
+    s3NotConfigured:
+      "אחסון הקבצים (S3) לא מוגדר. יש להגדיר AWS_REGION, S3_BUCKET ומפתחות AWS ב-.env.local.",
     cloudinaryNotConfigured:
       "העלאת קבצים לא מוגדרת. יש להגדיר CLOUDINARY_URL ב-.env.local.",
     cloudinaryPermissionDenied:

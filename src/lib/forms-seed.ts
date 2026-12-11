@@ -32,7 +32,7 @@ export async function seedFormsForComplex(complexId: string, complexName: string
     },
     body: JSON.stringify({ complexId, complexName, userId }),
     cache: "no-store",
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(180_000),
   });
   const body = (await response.json().catch(() => null)) as { created?: number; error?: string } | null;
   if (!response.ok) throw new Error(`seed-forms failed (${response.status}): ${body?.error ?? "unknown error"}`);

@@ -1811,6 +1811,8 @@ export const en = {
     attachmentUploadFailed: "Could not upload files. Try again.",
     attachmentNotFound: "Attachment not found",
     attachmentDeleteFailed: "Could not delete the file. Try again.",
+    s3NotConfigured:
+      "File storage (S3) is not configured. Set AWS_REGION, S3_BUCKET and the AWS access keys in .env.local.",
     cloudinaryNotConfigured:
       "File uploads are not configured. Set CLOUDINARY_URL in .env.local.",
     cloudinaryPermissionDenied:

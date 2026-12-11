@@ -11,16 +11,20 @@ import type { Dictionary } from "@/i18n/dictionaries/en";
 import { t } from "@/i18n/t";
 import {
   CloudinaryConfigError,
-  CloudinaryUploadError,
   deleteCloudinaryByUrls,
   describeStoredUrl,
   isOwnCloudinaryUrl,
-  uploadTaskAttachmentsFromUrls,
   fileNameForMime,
-  uploadTaskAttachmentsFromUrlsSettled,
-  type SettledUpload,
   type UploadedFile,
 } from "@/lib/cloudinary";
+import {
+  S3ConfigError,
+  S3UploadError,
+  uploadDocumentsFromUrlsToS3,
+  uploadUrlsToS3Settled,
+  type S3UploadedDocument,
+  type SettledS3Upload,
+} from "@/lib/s3-documents";
 import {
   normalizeLookup,
   resolveTaskImportRows,
@@ -1427,60 +1431,31 @@ type SourceAttachmentMeta = {
   storage_url: string;
 };
 
+/**
+ * Task / mission images go ONLY to S3 (never Cloudinary): stored as
+ * "s3://<key>" in storage_url and served by the main app through
+ * /api/files/ta/<id>. Any failing URL rejects the whole batch.
+ */
 async function uploadUrlsWithSources(
   urls: string[],
+  complexId: string,
 ): Promise<UploadedWithSource[]> {
   if (urls.length === 0) return [];
-  const uploaded = await uploadTaskAttachmentsFromUrls(urls, { concurrency: 8 });
-  return uploaded.map((file, index) => ({
-    ...file,
-    source_storage_url: urls[index]!,
-  }));
-}
-
-async function uploadImportUrlsBySource(
-  urls: string[],
-  dict: Dictionary,
-): Promise<
-  | { ok: true; bySource: Map<string, UploadedWithSource> }
-  | { ok: false; error: string }
-> {
-  const unique = [...new Set(urls)];
-  if (unique.length === 0) {
-    return { ok: true, bySource: new Map() };
-  }
-
-  try {
-    const uploaded = await uploadUrlsWithSources(unique);
-    const bySource = new Map<string, UploadedWithSource>();
-    for (const file of uploaded) {
-      bySource.set(file.source_storage_url, file);
-    }
-    return { ok: true, bySource };
-  } catch (error) {
-    console.error("uploadImportUrlsBySource failed:", error);
-    if (error instanceof CloudinaryConfigError) {
-      return { ok: false, error: dict.errors.cloudinaryNotConfigured };
-    }
-    const detail =
-      error instanceof CloudinaryUploadError
-        ? error.message
-        : error instanceof Error
-          ? error.message
-          : "Cloudinary upload failed";
-    const match = detail.match(/https?:\/\/\S+/i);
-    return {
-      ok: false,
-      error: t(dict.superAdmin.imageImportFailed, {
-        url: match?.[0] ?? unique[0] ?? "",
-      }),
-    };
-  }
+  const settled = await uploadUrlsToS3Settled(
+    urls,
+    { complexId, ownerId: "imported", area: "tasks" },
+    { concurrency: 8 },
+  );
+  return settled.map((result, index) => {
+    if (!result.ok) throw result.error;
+    return { ...result.file, source_storage_url: urls[index]! };
+  });
 }
 
 async function resolveUrlList(
   urls: string[],
   sourceAttachmentByUrl: Map<string, SourceAttachmentMeta>,
+  complexId: string,
 ): Promise<UploadedWithSource[]> {
   const result: UploadedWithSource[] = [];
   const toUpload: string[] = [];
@@ -1496,7 +1471,7 @@ async function resolveUrlList(
   }
 
   if (toUpload.length > 0) {
-    const uploaded = await uploadUrlsWithSources(toUpload);
+    const uploaded = await uploadUrlsWithSources(toUpload, complexId);
     for (const file of uploaded) {
       result.push(file);
       sourceAttachmentByUrl.set(file.source_storage_url, {
@@ -1513,22 +1488,24 @@ async function resolveUrlList(
 async function importRowAttachments(
   row: Pick<ResolvedTaskImportRow, "imageUrls" | "resolutionImageUrls">,
   sourceAttachmentByUrl: Map<string, SourceAttachmentMeta>,
+  complexId: string,
 ): Promise<
   | { ok: true; opening: UploadedWithSource[]; resolution: UploadedWithSource[] }
   | { ok: false; url: string; detail: string }
 > {
   try {
-    const opening = await resolveUrlList(row.imageUrls, sourceAttachmentByUrl);
+    const opening = await resolveUrlList(row.imageUrls, sourceAttachmentByUrl, complexId);
     const openingSources = new Set(opening.map((file) => file.source_storage_url));
     const resolution = await resolveUrlList(
       row.resolutionImageUrls.filter((url) => !openingSources.has(url)),
       sourceAttachmentByUrl,
+      complexId,
     );
     return { ok: true, opening, resolution };
   } catch (error) {
-    if (error instanceof CloudinaryConfigError) throw error;
+    if (error instanceof CloudinaryConfigError || error instanceof S3ConfigError) throw error;
     const detail =
-      error instanceof CloudinaryUploadError
+      error instanceof S3UploadError
         ? error.message
         : error instanceof Error
           ? error.message
@@ -1591,6 +1568,7 @@ function queueAttachmentInserts(
         file_name,
         mime_type,
         storage_url,
+        storage_key,
         attachment_type
       )
       SELECT
@@ -1599,6 +1577,9 @@ function queueAttachmentInserts(
         file_name,
         mime_type,
         storage_url,
+        -- Files copied into S3 carry "s3://<key>" in storage_url; the key
+        -- column is what the main app serves them by.
+        CASE WHEN storage_url LIKE 's3://%' THEN substr(storage_url, 6) END,
         ${attachmentType}
       FROM new_for_task
       RETURNING id
@@ -2086,14 +2067,16 @@ export async function importTasksAction(
   const failedSourceUrls = new Map<string, string>();
 
   if (missingSourceUrls.length > 0) {
-    let settled: SettledUpload[];
+    let settled: SettledS3Upload[];
     try {
-      settled = await uploadTaskAttachmentsFromUrlsSettled(missingSourceUrls, {
-        concurrency: 8,
-      });
+      settled = await uploadUrlsToS3Settled(
+        missingSourceUrls,
+        { complexId: scopedComplexId, ownerId: "imported", area: "tasks" },
+        { concurrency: 8 },
+      );
     } catch (error) {
-      if (error instanceof CloudinaryConfigError) {
-        return { error: dict.errors.cloudinaryNotConfigured, created: 0, updated: 0 };
+      if (error instanceof S3ConfigError) {
+        return { error: dict.errors.s3NotConfigured, created: 0, updated: 0 };
       }
       throw error;
     }
@@ -2213,6 +2196,7 @@ export async function importTasksAction(
         ),
       },
       sourceAttachmentByUrl,
+      scopedComplexId,
     );
     if (!uploaded.ok) {
       fail(
@@ -3437,14 +3421,16 @@ export async function importMissionHistoryAction(
       (url) => !sourceAttachmentByUrl.has(url),
     );
     if (missingUrls.length > 0) {
-      let settled: SettledUpload[];
+      let settled: SettledS3Upload[];
       try {
-        settled = await uploadTaskAttachmentsFromUrlsSettled(missingUrls, {
-          concurrency: 8,
-        });
+        settled = await uploadUrlsToS3Settled(
+          missingUrls,
+          { complexId: scopedComplexId, ownerId: "imported", area: "tasks" },
+          { concurrency: 8 },
+        );
       } catch (error) {
-        if (error instanceof CloudinaryConfigError) {
-          return { error: dict.errors.cloudinaryNotConfigured };
+        if (error instanceof S3ConfigError) {
+          return { error: dict.errors.s3NotConfigured };
         }
         throw error;
       }
@@ -3514,9 +3500,11 @@ export async function importMissionHistoryAction(
       ),
       inserted_attachments AS (
         INSERT INTO task_attachments (
-          id, task_id, file_name, mime_type, storage_url, attachment_type
+          id, task_id, file_name, mime_type, storage_url, storage_key, attachment_type
         )
-        SELECT id, ${taskId}, file_name, mime_type, storage_url, 'resolution'
+        SELECT id, ${taskId}, file_name, mime_type, storage_url,
+          CASE WHEN storage_url LIKE 's3://%' THEN substr(storage_url, 6) END,
+          'resolution'
         FROM new_for_task
         RETURNING id
       )
@@ -4206,6 +4194,7 @@ type FileAttachmentImportContext = {
     file_name: string;
     mime_type: string;
     storage_url: string;
+    storage_key: string | null;
     external_id: string | null;
   }[];
   tags: { id: string; complex_id: string; name: string }[];
@@ -4254,6 +4243,7 @@ async function loadFileAttachmentImportContext(
           fa.file_name,
           fa.mime_type,
           fa.storage_url,
+          fa.storage_key,
           f.external_id
         FROM file_attachments fa
         INNER JOIN files f ON f.id = fa.file_id
@@ -4296,6 +4286,7 @@ async function loadFileAttachmentImportContext(
         file_name: row.file_name as string,
         mime_type: row.mime_type as string,
         storage_url: row.storage_url as string,
+        storage_key: (row.storage_key as string | null) ?? null,
         external_id: (row.external_id as string | null) ?? null,
       })),
       tags: tags.map((row) => ({
@@ -4480,20 +4471,46 @@ export async function importFileAttachmentsAction(
   let created = 0;
   let updated = 0;
 
-  // A failed upload fails the whole batch; the client then retries its rows
-  // one by one to find which document's image is the problem.
-  const attachmentUpload = await uploadImportUrlsBySource(
-    items.flatMap((item) =>
-      item.attachments
-        .filter((attachment) => !attachment.alreadyOnFile && !attachment.reuse)
-        .map((attachment) => attachment.storageUrl),
-    ),
-    dict,
-  );
-  if (!attachmentUpload.ok) {
-    return { error: attachmentUpload.error };
+  // Documents go ONLY to S3 (never Cloudinary). A failed upload fails the
+  // whole batch; the client then retries its rows one by one to find which
+  // document's file is the problem.
+  const uploadTargets = new Map<
+    string,
+    { url: string; target: { complexId: string; ownerId: string } }
+  >();
+  for (const item of items) {
+    for (const attachment of item.attachments) {
+      if (attachment.alreadyOnFile || attachment.reuse) continue;
+      if (!uploadTargets.has(attachment.storageUrl)) {
+        uploadTargets.set(attachment.storageUrl, {
+          url: attachment.storageUrl,
+          target: { complexId: item.complexId, ownerId: item.seriesId },
+        });
+      }
+    }
   }
-  const uploadedBySource = attachmentUpload.bySource;
+  let uploadedBySource = new Map<string, S3UploadedDocument>();
+  try {
+    uploadedBySource = await uploadDocumentsFromUrlsToS3(
+      [...uploadTargets.values()],
+      { concurrency: 8 },
+    );
+  } catch (error) {
+    console.error("importFileAttachmentsAction S3 upload failed:", error);
+    if (error instanceof S3ConfigError) {
+      return { error: dict.errors.s3NotConfigured };
+    }
+    const detail =
+      error instanceof S3UploadError || error instanceof Error
+        ? error.message
+        : "S3 upload failed";
+    const match = detail.match(/https?:\/\/\S+/i);
+    return {
+      error: t(dict.superAdmin.imageImportFailed, {
+        url: match?.[0] ?? [...uploadTargets.keys()][0] ?? "",
+      }),
+    };
+  }
 
   for (const item of items) {
     try {
@@ -4592,13 +4609,14 @@ export async function importFileAttachmentsAction(
               file_name: attachment.reuse.file_name,
               mime_type: attachment.reuse.mime_type,
               storage_url: attachment.reuse.storage_url,
+              storage_key: attachment.reuse.storage_key,
               external_id: attachment.externalId,
             },
           ];
         }),
         ...attachmentsToUpload.flatMap((source) => {
           const file = uploadedBySource.get(source.storageUrl);
-          if (!file || isForeignCloudinaryUrl(file.storage_url)) return [];
+          if (!file) return [];
           return [
             {
               // The downloaded file's real type wins over the export's guess
@@ -4609,6 +4627,7 @@ export async function importFileAttachmentsAction(
               ),
               mime_type: file.mime_type || source.mimeType,
               storage_url: file.storage_url,
+              storage_key: file.storage_key as string | null,
               external_id:
                 source.externalId ??
                 cloudinaryPublicIdFromSource(
@@ -4624,16 +4643,18 @@ export async function importFileAttachmentsAction(
         const fileNames = copiedAttachments.map((file) => file.file_name);
         const mimeTypes = copiedAttachments.map((file) => file.mime_type);
         const storageUrls = copiedAttachments.map((file) => file.storage_url);
+        const storageKeys = copiedAttachments.map((file) => file.storage_key);
         await sql`
           INSERT INTO file_attachments (
-            file_id, file_name, mime_type, storage_url
+            file_id, file_name, mime_type, storage_url, storage_key
           )
-          SELECT ${item.id}, x.file_name, x.mime_type, x.storage_url
+          SELECT ${item.id}, x.file_name, x.mime_type, x.storage_url, x.storage_key
           FROM unnest(
             ${fileNames}::text[],
             ${mimeTypes}::text[],
-            ${storageUrls}::text[]
-          ) AS x(file_name, mime_type, storage_url)
+            ${storageUrls}::text[],
+            ${storageKeys}::text[]
+          ) AS x(file_name, mime_type, storage_url, storage_key)
           WHERE NOT EXISTS (
             SELECT 1
             FROM file_attachments fa

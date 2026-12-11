@@ -2,6 +2,10 @@ import { ComplexProvider } from "@/components/complex-context";
 import { requireSuperAdmin } from "@/lib/auth";
 import { sql } from "@/lib/db";
 
+// The create-complex server action runs under this layout and, for CBRE, waits
+// on robust_form copying ~19 forms (can take over a minute). Default limits would cut it off.
+export const maxDuration = 300;
+
 export default async function DashboardLayout({
   children,
 }: {

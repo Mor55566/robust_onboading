@@ -259,7 +259,7 @@ export async function uploadChainLogo(file: File): Promise<string> {
   }
 }
 
-function fileNameFromUrl(url: string): string {
+export function fileNameFromUrl(url: string): string {
   try {
     const pathname = new URL(url).pathname;
     const base = pathname.split("/").pop() || "attachment";
@@ -269,7 +269,7 @@ function fileNameFromUrl(url: string): string {
   }
 }
 
-function mimeFromContentType(contentType: string | null, fileName: string): string {
+export function mimeFromContentType(contentType: string | null, fileName: string): string {
   const mime = contentType?.split(";")[0]?.trim().toLowerCase();
   if (mime && mime !== "application/octet-stream") return mime;
   const lower = fileName.toLowerCase();

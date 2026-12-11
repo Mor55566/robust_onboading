@@ -1814,6 +1814,8 @@ export const ru: Dictionary = {
     attachmentUploadFailed: "Не удалось загрузить файлы. Попробуйте ещё раз.",
     attachmentNotFound: "Вложение не найдено",
     attachmentDeleteFailed: "Не удалось удалить файл. Попробуйте ещё раз.",
+    s3NotConfigured:
+      "Хранилище файлов (S3) не настроено. Укажите AWS_REGION, S3_BUCKET и ключи доступа AWS в .env.local.",
     cloudinaryNotConfigured:
       "Загрузка файлов не настроена. Укажите CLOUDINARY_URL в .env.local.",
     cloudinaryPermissionDenied:
