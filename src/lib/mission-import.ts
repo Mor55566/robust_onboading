@@ -876,6 +876,38 @@ export function parseMissionFrequency(value: string): ParsedMissionSchedule {
 export const UNKNOWN_FREQUENCY_PREFIX = "__unknown_frequency__:";
 /** Parse error message prefix; the rest lists the affected mission titles. */
 export const MISSING_LOCATION_ORDER_PREFIX = "__missing_location_order__:";
+/**
+ * Next run to assume when Visitt gave none: today (Israel date) plus one
+ * interval of the schedule — a week, a month, a year, or "every N units".
+ */
+export function fallbackNextRun(
+  schedule: ParsedMissionSchedule,
+  now: Date = new Date(),
+): string {
+  const today = jerusalemIsoDate(now);
+  const n =
+    schedule.intervalCount && schedule.intervalCount > 0
+      ? schedule.intervalCount
+      : 1;
+  let unit: "day" | "week" | "month" | "year" = "day";
+  let count = 1;
+  if (schedule.frequency === "week") unit = "week";
+  else if (schedule.frequency === "month") unit = "month";
+  else if (schedule.frequency === "year") unit = "year";
+  else if (schedule.frequency === "custom") {
+    unit = schedule.intervalUnit === "month" ? "month" : schedule.intervalUnit === "week" ? "week" : "day";
+    count = n;
+  }
+  if (unit === "day") return dayIndexToIsoDate(isoDateToDayIndex(today) + count);
+  if (unit === "week") return dayIndexToIsoDate(isoDateToDayIndex(today) + 7 * count);
+  const [y, m, d] = today.split("-").map(Number) as [number, number, number];
+  const monthIdx = y * 12 + (m - 1) + (unit === "year" ? 12 * count : count);
+  const ty = Math.floor(monthIdx / 12);
+  const tm = monthIdx % 12;
+  const lastDay = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate();
+  return `${ty}-${String(tm + 1).padStart(2, "0")}-${String(Math.min(d, lastDay)).padStart(2, "0")}`;
+}
+
 /** Parse error message prefix; the rest lists the affected mission titles. */
 export const MISSING_NEXT_RUN_PREFIX = "__missing_next_run__:";
 
@@ -1175,20 +1207,14 @@ export function parseMissionsImportContent(
 
   if (checklistTitleIndex >= 0) {
     // missions_cron's schedule is derived from the next run (see
-    // applyNextRunToSchedule). An exporter file whose "ריצה הבאה" came out
-    // empty or unreadable means Visitt's HTML changed: importing it would
-    // silently put missions on the wrong day, so reject it. Paused missions
-    // are exempt (Visitt may show no next run for them).
-    const withoutNextRun = rows.filter(
-      (row) => row.nextRun == null && row.isPaused !== true,
-    );
-    if (withoutNextRun.length > 0) {
-      return {
-        error: "invalid",
-        message: `${MISSING_NEXT_RUN_PREFIX}${withoutNextRun
-          .map((row) => row.title)
-          .join(" | ")}`,
-      };
+    // applyNextRunToSchedule). When Visitt's "ריצה הבאה" came out empty or
+    // unreadable, fall back to today + one interval of the mission's own
+    // frequency (monthly → today + 1 month, "every 3 months" → +3 months…).
+    // Paused missions are left alone (Visitt may show no next run for them).
+    for (const row of rows) {
+      if (row.nextRun == null && row.isPaused !== true) {
+        row.nextRun = fallbackNextRun(parseMissionFrequency(row.frequency));
+      }
     }
   }
 

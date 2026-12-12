@@ -6,7 +6,8 @@ import {
   collapseLocationChecklistItems,
   groupMissionChecklistItems,
   MISSING_LOCATION_ORDER_PREFIX,
-  MISSING_NEXT_RUN_PREFIX,
+  fallbackNextRun,
+  type ParsedMissionSchedule,
   UNKNOWN_FREQUENCY_PREFIX,
   missionChecklistSlots,
   parseMissionFrequency,
@@ -665,27 +666,30 @@ function cronOpensCustom(
 }
 
 describe("next run → missions_cron schedule fields", () => {
-  it("rejects an exporter file whose next run is missing or unreadable", () => {
-    const header = "source_index,assignment_name,is_paused,checklist_title,checklist_name,next_run";
+  it("falls back to today + one interval when next run is missing or unreadable", () => {
+    const header = "source_index,assignment_name,frequency,is_paused,checklist_title,checklist_name,next_run";
     const csv = [
       header,
-      '1,"תקין",no,"בדיקות","בדוק",2026-11-15',
-      '2,"ריק",no,"בדיקות","בדוק",',
-      '3,"זבל",no,"בדיקות","בדוק",ריצה הבאה',
-      '4,"מושהית",yes,"בדיקות","בדוק",',
+      '1,"תקין","שבועית",no,"בדיקות","בדוק",2026-11-15',
+      '2,"ריק","שבועית",no,"בדיקות","בדוק",',
+      '3,"מושהית","שבועית",yes,"בדיקות","בדוק",',
     ].join("\n");
     const parsed = parseMissionsImportContent(csv, "export.csv");
-    assert.ok("error" in parsed);
-    assert.equal(parsed.message, `${MISSING_NEXT_RUN_PREFIX}ריק | זבל`);
+    assert.ok(!("error" in parsed));
+    const byTitle = Object.fromEntries(parsed.rows.map((r) => [r.title, r.nextRun]));
+    assert.equal(byTitle["תקין"], "2026-11-15");
+    assert.match(byTitle["ריק"] ?? "", /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(byTitle["מושהית"], null);
   });
 
-  it("rejects an exporter file with no next_run column at all", () => {
-    const parsed = parseMissionsImportContent(
-      'source_index,assignment_name,checklist_title,checklist_name\n1,"ישן","בדיקות","בדוק"',
-      "old-export.csv",
-    );
-    assert.ok("error" in parsed);
-    assert.equal(parsed.message, `${MISSING_NEXT_RUN_PREFIX}ישן`);
+  it("fallbackNextRun adds one interval to today", () => {
+    const now = new Date("2026-12-12T09:00:00Z");
+    const f = (frequency: ParsedMissionSchedule["frequency"], extra = {}) =>
+      fallbackNextRun({ frequency, weekdays: null, weekday: null, intervalCount: null, intervalUnit: null, ...extra }, now);
+    assert.equal(f("week"), "2026-12-19");
+    assert.equal(f("month"), "2027-01-12");
+    assert.equal(f("year"), "2027-12-12");
+    assert.equal(f("custom", { intervalCount: 3, intervalUnit: "month" }), "2027-03-12");
   });
 
   it("parses the exporter's ISO date and Visitt's US date", () => {
