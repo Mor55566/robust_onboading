@@ -29,7 +29,7 @@ export const MISSION_EXPORT_SCRIPT = `/*
     BETWEEN_ROWS_MIN_MS: 1200,
     BETWEEN_ROWS_MAX_MS: 2400,
     DEFAULT_TEST_ROWS: 1,
-    MAX_REQUESTED_ROWS: 100,
+    MAX_REQUESTED_ROWS: 1000,
     GRID_SELECTOR: '[data-test-id="assignments-table"] [role="grid"]',
     SCAN_STEP_DELAY_MS: 250,
     SCAN_LOAD_WAIT_MS: 8000,
