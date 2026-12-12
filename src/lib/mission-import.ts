@@ -818,12 +818,37 @@ function parseFrequencyWithoutHours(
     };
   }
 
+  // Every four months (a third of a year).
+  if (
+    normalized === "שליש שנתית" ||
+    normalized === "שליש-שנתית" ||
+    normalized === "שליש שנתי"
+  ) {
+    return {
+      frequency: "custom",
+      weekdays: null,
+      weekday: null,
+      intervalCount: 4,
+      intervalUnit: "month",
+    };
+  }
+
   const customMatch = normalized.match(
-    /^(\d+)\s*(day|days|week|weeks|month|months|יום|ימים|שבוע|שבועות|חודש|חודשים)$/,
+    /^(\d+)\s*(day|days|week|weeks|month|months|year|years|יום|ימים|שבוע|שבועות|חודש|חודשים|שנה|שנים)$/,
   );
   if (customMatch) {
     const count = Number(customMatch[1]);
     const unitRaw = customMatch[2]!;
+    // Custom schedules have no year unit: "every N years" is stored as 12*N months.
+    if (unitRaw.startsWith("year") || unitRaw.startsWith("שנ")) {
+      return {
+        frequency: "custom",
+        weekdays: null,
+        weekday: null,
+        intervalCount: count * 12,
+        intervalUnit: "month",
+      };
+    }
     const unit: MissionScheduleIntervalUnit =
       unitRaw.startsWith("week") || unitRaw.startsWith("שבוע")
         ? "week"

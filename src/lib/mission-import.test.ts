@@ -567,6 +567,17 @@ describe("scheduled missions CSV import", () => {
     assert.equal(parseMissionFrequency("דו-חודשית").intervalCount, 2);
   });
 
+  it("maps year-based and third-of-year frequencies", () => {
+    const threeYears = parseMissionFrequency("כל 3 שנים (התאמה אישית)");
+    assert.equal(threeYears.frequency, "custom");
+    assert.equal(threeYears.intervalCount, 36);
+    assert.equal(threeYears.intervalUnit, "month");
+    assert.equal(parseMissionFrequency("2 years").intervalCount, 24);
+    const third = parseMissionFrequency("שליש שנתית");
+    assert.equal(third.intervalCount, 4);
+    assert.equal(third.intervalUnit, "month");
+  });
+
   it("parses daily frequency with Hebrew weekday lists", () => {
     const schedule = parseMissionFrequency("יומית: (א׳;ב׳;ג׳;ד׳;ה׳)");
     assert.equal(schedule.frequency, "day");
