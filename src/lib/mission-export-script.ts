@@ -32,8 +32,8 @@ export const MISSION_EXPORT_SCRIPT = `/*
     MAX_REQUESTED_ROWS: 100,
     GRID_SELECTOR: '[data-test-id="assignments-table"] [role="grid"]',
     SCAN_STEP_DELAY_MS: 250,
-    SCAN_LOAD_WAIT_MS: 4000,
-    SCAN_MAX_IDLE_ROUNDS: 3,
+    SCAN_LOAD_WAIT_MS: 8000,
+    SCAN_MAX_IDLE_ROUNDS: 2,
     // Visitt dropped the .dropdown-button class; the ⋯ is the wrapper's own button.
     ACTIONS_TOGGLE_SELECTOR: '[data-test-id="assignment-actions-dropdown"] > button',
     EDIT_LINK_SELECTOR: 'a[data-test-id="edit-assignment-dropdown-button"]',
@@ -130,16 +130,6 @@ export const MISSION_EXPORT_SCRIPT = `/*
     const fireScroll = () => grid.dispatchEvent(new Event('scroll', { bubbles: true }));
     const atBottom = () => grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 2;
 
-    async function waitForMoreRows(previousCount, previousHeight) {
-      const started = Date.now();
-      while (Date.now() - started < CONFIG.SCAN_LOAD_WAIT_MS) {
-        await sleep(200);
-        collect();
-        if (hrefs.size > previousCount || grid.scrollHeight > previousHeight) return true;
-      }
-      return false;
-    }
-
     grid.scrollTop = 0;
     fireScroll();
     await sleep(CONFIG.SCAN_STEP_DELAY_MS);
@@ -147,27 +137,42 @@ export const MISSION_EXPORT_SCRIPT = `/*
     // The table lazy-loads more rows when the bottom is reached, so at the
     // bottom we nudge it and wait; stop only after several idle rounds.
     let idleRounds = 0;
+    let countAtLastBottom = -1;
+    let heightAtLastBottom = -1;
 
     while (hrefs.size < requestedCount && idleRounds < CONFIG.SCAN_MAX_IDLE_ROUNDS) {
       collect();
-      const previousCount = hrefs.size;
-      const previousHeight = grid.scrollHeight;
 
       if (!atBottom()) {
         grid.scrollTop = Math.min(grid.scrollTop + step, grid.scrollHeight);
         fireScroll();
         await sleep(CONFIG.SCAN_STEP_DELAY_MS);
-        collect();
         continue;
       }
 
-      const links = document.querySelectorAll(CONFIG.ROW_SELECTOR);
-      links[links.length - 1]?.scrollIntoView({ block: 'end' });
+      // At the bottom the table loads the next batch, sometimes several
+      // seconds later and without changing its scroll height (checked by hand:
+      // 45 -> 68 rows appeared with the height unchanged). Only plain scrolling
+      // of the grid; wait and keep collecting, and count a round as idle only
+      // when neither the row count nor the height grew since the last bottom.
       grid.scrollTop = grid.scrollHeight;
       fireScroll();
-      window.scrollTo(0, document.documentElement.scrollHeight);
 
-      const grew = await waitForMoreRows(previousCount, previousHeight);
+      const waitStarted = Date.now();
+      const countBefore = hrefs.size;
+      const heightBefore = grid.scrollHeight;
+      while (Date.now() - waitStarted < CONFIG.SCAN_LOAD_WAIT_MS) {
+        await sleep(250);
+        collect();
+        if (hrefs.size > countBefore || grid.scrollHeight > heightBefore) break;
+      }
+      await sleep(500);
+      collect();
+
+      const grew =
+        hrefs.size > countAtLastBottom || grid.scrollHeight > heightAtLastBottom;
+      countAtLastBottom = hrefs.size;
+      heightAtLastBottom = grid.scrollHeight;
       idleRounds = grew ? 0 : idleRounds + 1;
       console.log(\`[סריקה] נמצאו עד כה \${hrefs.size} משימות\`);
     }
