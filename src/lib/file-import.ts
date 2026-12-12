@@ -550,14 +550,9 @@ export function resolveFileImportRows(options: {
         tagsByComplexAndName.get(
           `${complex.id}:${normalizeLookup(tagName)}`,
         ) ?? null;
-      if (!tag) {
-        return {
-          ok: false,
-          rowNumber: row.rowNumber,
-          code: "tag",
-          value: tagName,
-        };
-      }
+      // A tag that doesn't exist is skipped: the document still imports,
+      // attached only to the tags that do exist.
+      if (!tag) continue;
       tagIds.push(tag.id);
     }
 

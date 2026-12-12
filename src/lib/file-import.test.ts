@@ -326,7 +326,7 @@ describe("file series import (documents CSV, series-only)", () => {
     assert.deepEqual(result.items[0]?.tagIds, ["tag-1"]);
   });
 
-  it("rejects a tag that does not exist in the resolved complex", () => {
+  it("skips a tag that does not exist in the resolved complex", () => {
     const result = resolveFileImportRows({
       rows: [fileRow({ externalId: "visitt-42", title: "Insurance", tag: "Missing" })],
       complexId: "complex-1",
@@ -341,10 +341,29 @@ describe("file series import (documents CSV, series-only)", () => {
       ],
     });
 
-    assert.equal(result.ok, false);
-    if (result.ok) return;
-    assert.equal(result.code, "tag");
-    assert.equal(result.value, "Missing");
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(result.items[0]?.tagIds, []);
+  });
+
+  it("keeps the existing tags when another tag on the row is missing", () => {
+    const result = resolveFileImportRows({
+      rows: [
+        fileRow({
+          externalId: "visitt-43",
+          title: "Lifts",
+          tag: "מגדל סוזוקי , תסקירים מעליות",
+        }),
+      ],
+      complexId: "complex-1",
+      complexes,
+      existing: [],
+      tags: [{ id: "tag-1", complex_id: "complex-1", name: "תסקירים מעליות" }],
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(result.items[0]?.tagIds, ["tag-1"]);
   });
 
   it("maps דייר - מנדיי to the matching complex resident", () => {
