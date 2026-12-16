@@ -44,6 +44,7 @@ import {
   type CategoryImportRow,
 } from "@/lib/category-import";
 import {
+  expandMissionRowsFromTransport,
   resolveMissionImportRows,
   type MissionImportRow,
 } from "@/lib/mission-import";
@@ -2652,6 +2653,7 @@ export async function importScheduledMissionsAction(
   if (!Array.isArray(rows) || rows.length === 0) {
     return { error: dict.superAdmin.scheduledMissionsUploadEmpty };
   }
+  rows = expandMissionRowsFromTransport(rows);
   // "Pause all" overrides whatever paused state the file carries.
   if (options.pauseAll) {
     rows = rows.map((row) => ({ ...row, isPaused: true }));

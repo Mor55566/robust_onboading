@@ -4,6 +4,8 @@ import {
   applyNextRunToSchedule,
   buildMissionsCsvTemplate,
   collapseLocationChecklistItems,
+  compactMissionRowForTransport,
+  expandMissionRowsFromTransport,
   groupMissionChecklistItems,
   MISSING_LOCATION_ORDER_PREFIX,
   fallbackNextRun,
@@ -846,4 +848,20 @@ describe("next run → missions_cron schedule fields", () => {
       }
     });
   }
+});
+
+describe("mission transport compaction", () => {
+  it("round-trips repeated long checklist titles and shrinks the payload", () => {
+    const longTitle = "מיקום ארוך מאוד ".repeat(50);
+    const parsed = parseMissionsImportContent(
+      `source_index,assignment_name,frequency,checklist_title,checklist_name\n` +
+        Array.from({ length: 30 }, (_, i) => `1,בדיקה,יומית,${longTitle.trim()},פריט ${i}`).join("\n"),
+      "export.csv",
+    );
+    assert.ok("rows" in parsed);
+    const original = parsed.rows;
+    const compact = original.map(compactMissionRowForTransport);
+    assert.ok(JSON.stringify(compact).length < JSON.stringify(original).length / 2);
+    assert.deepEqual(expandMissionRowsFromTransport(compact), original);
+  });
 });

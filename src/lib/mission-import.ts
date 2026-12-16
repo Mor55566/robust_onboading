@@ -70,6 +70,12 @@ export type MissionImportRow = {
   createdAt: string | null;
   createdBy: string;
   checklistItems: MissionImportChecklistItem[];
+  /**
+   * Transport-only: long checklist titles repeated across items are sent once
+   * here and referenced by `SHARED_TITLE_PREFIX + index` in the items. Always
+   * undo with `expandMissionRowsFromTransport` before using the row.
+   */
+  sharedChecklistTitles?: string[];
 };
 
 export type MissionImportChecklistItem = {
@@ -98,6 +104,55 @@ export type MissionImportChecklistItem = {
    */
   locationOrder?: number | null;
 };
+
+const SHARED_TITLE_PREFIX = "\u0001";
+const SHARED_TITLE_MIN_LENGTH = 40;
+
+/**
+ * Shrinks a row for the server-action request body. A flattened export repeats
+ * the same (sometimes multi-KB) checklist title on every item, which pushed a
+ * single large mission past the host's request-size cap.
+ */
+export function compactMissionRowForTransport(
+  row: MissionImportRow,
+): MissionImportRow {
+  const table: string[] = [];
+  const indexByTitle = new Map<string, number>();
+  const checklistItems = row.checklistItems.map((item) => {
+    const title = item.checklistTitle;
+    if (title.length < SHARED_TITLE_MIN_LENGTH || title.startsWith(SHARED_TITLE_PREFIX)) {
+      return item;
+    }
+    let index = indexByTitle.get(title);
+    if (index === undefined) {
+      index = table.length;
+      table.push(title);
+      indexByTitle.set(title, index);
+    }
+    return { ...item, checklistTitle: `${SHARED_TITLE_PREFIX}${index}` };
+  });
+  if (table.length === 0) return row;
+  return { ...row, checklistItems, sharedChecklistTitles: table };
+}
+
+export function expandMissionRowsFromTransport(
+  rows: MissionImportRow[],
+): MissionImportRow[] {
+  return rows.map((row) => {
+    const table = row.sharedChecklistTitles;
+    if (!table) return row;
+    const { sharedChecklistTitles: _omit, ...rest } = row;
+    void _omit;
+    return {
+      ...rest,
+      checklistItems: row.checklistItems.map((item) => {
+        if (!item.checklistTitle.startsWith(SHARED_TITLE_PREFIX)) return item;
+        const index = Number(item.checklistTitle.slice(SHARED_TITLE_PREFIX.length));
+        return { ...item, checklistTitle: table[index] ?? item.checklistTitle };
+      }),
+    };
+  });
+}
 
 function parseLocationOrder(value: string): number | null {
   const trimmed = value.trim();

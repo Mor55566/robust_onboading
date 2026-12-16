@@ -31,6 +31,7 @@ import {
   MISSING_LOCATION_ORDER_PREFIX,
   MISSING_NEXT_RUN_PREFIX,
   UNKNOWN_FREQUENCY_PREFIX,
+  compactMissionRowForTransport,
   parseMissionsImportContent,
   type MissionImportRow,
 } from "@/lib/mission-import";
@@ -112,7 +113,7 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
     // on the server, so same-title rows must share a batch — otherwise a later
     // batch would update a mission an earlier batch just created.
     const groups = new Map<string, MissionImportRow[]>();
-    for (const row of rows) {
+    for (const row of rows.map(compactMissionRowForTransport)) {
       const key = row.externalId.trim()
         ? `id:${row.externalId.trim()}`
         : `title:${row.title.trim().toLowerCase().replace(/\s+/g, " ")}`;
