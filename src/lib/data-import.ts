@@ -343,10 +343,9 @@ export function parseEquipmentImportContent(
       estimatedLifespanYearsIndex >= 0
         ? (cells[estimatedLifespanYearsIndex] ?? "").trim()
         : "";
-    const installationDate =
-      installationDateIndex >= 0
-        ? (cells[installationDateIndex] ?? "").trim()
-        : "";
+    const installationDate = normalizeImportDate(
+      installationDateIndex >= 0 ? (cells[installationDateIndex] ?? "").trim() : "",
+    );
     const replacementCost =
       replacementCostIndex >= 0
         ? (cells[replacementCostIndex] ?? "").trim()
@@ -355,10 +354,9 @@ export function parseEquipmentImportContent(
       installationCostIndex >= 0
         ? (cells[installationCostIndex] ?? "").trim()
         : "";
-    const warrantyExpirationDate =
-      warrantyExpirationDateIndex >= 0
-        ? (cells[warrantyExpirationDateIndex] ?? "").trim()
-        : "";
+    const warrantyExpirationDate = normalizeImportDate(
+      warrantyExpirationDateIndex >= 0 ? (cells[warrantyExpirationDateIndex] ?? "").trim() : "",
+    );
     if (!name) {
       return {
         error: "invalidRow",
@@ -714,4 +712,16 @@ function escapeXml(value: string) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&apos;");
+}
+
+/**
+ * Exports write dates as DD-MM-YYYY (optionally with a time), which Postgres
+ * reads as month-first and rejects for days above 12. Convert to ISO
+ * YYYY-MM-DD; anything else is passed through unchanged.
+ */
+export function normalizeImportDate(value: string): string {
+  const match = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:\s.*)?$/.exec(value.trim());
+  if (!match) return value;
+  const [, d, m, y] = match;
+  return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
 }
