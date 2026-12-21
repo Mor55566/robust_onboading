@@ -44,9 +44,6 @@ const createComplexSchema = z.object({
   aiPackage: z.string().optional(),
 });
 
-/** Only complexes in the CBRE chain start with the template complex's forms. */
-const CBRE_CHAIN_ID = "c152d9c1-cf5b-400b-a33a-0d35ee12391f";
-
 export async function createComplexAction(
   _prev: CreateComplexState,
   formData: FormData,
@@ -68,6 +65,9 @@ export async function createComplexAction(
   if (!parsed.success) {
     return { error: dict.errors.nameRequired };
   }
+
+  // Unchecked checkboxes are absent from FormData; the modal defaults it on.
+  const copyForms = formData.get("copy_forms") === "on";
 
   let squareMeters: number | null = null;
   if (parsed.data.squareMeters) {
@@ -165,12 +165,12 @@ export async function createComplexAction(
     console.error("seedDefaultCategoriesForComplex failed:", error);
   }
 
-  // CBRE complexes get the template complex's forms, copied by robust_form.
-  // A failure never undoes the new complex, but it is reported back so it
+  // The template complex's safety forms are copied by robust_form when the
+  // "copy forms" checkbox is on (the default). A failure never undoes the new complex, but it is reported back so it
   // isn't missed.
   let seededForms = 0;
   let formsError: string | undefined;
-  if (chainId === CBRE_CHAIN_ID) {
+  if (copyForms) {
     try {
       seededForms = await seedFormsForComplex(complexId, complexName, user.id);
       if (seededForms === 0) formsError = "no forms were copied";

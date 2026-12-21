@@ -163,6 +163,16 @@ export function CreateComplexModal({
               <input id="new-complex-building-address" name="building_address" type="text" />
             </div>
           </fieldset>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              id="new-complex-copy-forms"
+              name="copy_forms"
+              type="checkbox"
+              defaultChecked
+              className="!w-auto"
+            />
+            להעתיק טפסי בטיחות למתחם החדש
+          </label>
           <p className="text-xs text-[var(--text-muted)]">
             קטגוריות ברירת המחדל יועתקו אוטומטית למתחם החדש. סוכנים לא מועתקים.
           </p>
