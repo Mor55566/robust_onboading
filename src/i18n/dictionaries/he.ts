@@ -297,6 +297,17 @@ export const he: Dictionary = {
     openMissionsUnmatchedTitle:
       "לא נמצאה משימה מתוזמנת בשם “{title}” — תיובא ללא צ'קליסט",
     openMissionsStatusOpen: "פתוח",
+    missionDescriptionsUploadTitle: "העלאת תיאור משימה",
+    missionDescriptionsUploadSubtitle:
+      "העלו את ייצוא המשימות המתוזמנות מ-Visitt (זה שכולל עמודת תיאור). כל שורה מושווית למשימה מתוזמנת קיימת לפי השם (שם) והבניין (בניינים), והתיאור מתווסף אליה. אם בקובץ יש ריצה הבאה היא מוחלת גם כן על המשימה. לא נוצרות משימות חדשות — העלו קודם את המשימות המתוזמנות.",
+    missionDescriptionsUploadEmpty: "הקובץ לא מכיל שורות עם תיאור או ריצה הבאה.",
+    missionDescriptionsUploadMissingRequired:
+      "לא נמצאו עמודות חובה (שם ותיאור). השתמשו בתבנית או בייצוא Visitt.",
+    missionDescriptionsUploadInvalidRow: "בחלק מהשורות חסר שם.",
+    missionDescriptionsNotFound:
+      "לא נמצאה משימה מתוזמנת בשם “{title}” — דולגה",
+    missionDescriptionsUploadFailed: "העלאת התיאורים נכשלה. נסו שוב.",
+    missionDescriptionsUploadSuccess: "עודכנו {updated} משימות, {skipped} לא נמצאו.",
     filesSubtitle: "העלאת תגיות מסמכים, מסמכים וקבצי מסמכים מקובץ CSV או Excel",
     fileTagsUploadTitle: "העלאת תגיות",
     fileTagsUploadSubtitle:

@@ -299,6 +299,17 @@ export const ru: Dictionary = {
     openMissionsUnmatchedTitle:
       "Запланированное задание с названием «{title}» не найдено — импортировано без чек-листа",
     openMissionsStatusOpen: "Открыто",
+    missionDescriptionsUploadTitle: "Загрузить описания заданий",
+    missionDescriptionsUploadSubtitle:
+      "Загрузите экспорт запланированных заданий из Visitt (со столбцом תיאור). Каждая строка сопоставляется с существующим запланированным заданием по названию (שם) и зданию (בניינים), и к нему добавляется описание. Если в файле есть следующий запуск (ריצה הבאה), он тоже применяется. Новые задания не создаются — сначала загрузите запланированные задания.",
+    missionDescriptionsUploadEmpty: "В файле нет строк с описанием или следующим запуском.",
+    missionDescriptionsUploadMissingRequired:
+      "Не найдены обязательные столбцы (שם и תיאור). Используйте шаблон или экспорт Visitt.",
+    missionDescriptionsUploadInvalidRow: "В некоторых строках отсутствует שם.",
+    missionDescriptionsNotFound:
+      "Запланированное задание «{title}» не найдено — пропущено",
+    missionDescriptionsUploadFailed: "Не удалось загрузить описания. Повторите попытку.",
+    missionDescriptionsUploadSuccess: "Обновлено заданий: {updated}, не найдено: {skipped}.",
     filesSubtitle:
       "Загрузка тегов документов, документов и файлов документов из шаблонов CSV или Excel",
     fileTagsUploadTitle: "Загрузка тегов",

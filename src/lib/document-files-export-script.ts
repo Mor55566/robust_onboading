@@ -689,7 +689,10 @@ export const DOCUMENT_FILES_EXPORT_SCRIPT = `(async () => {
       a.href = url;
 
       a.download =
-        CONFIG.CSV_FILENAME;
+        CONFIG.CSV_FILENAME.replace(
+          '.csv',
+          \`_\${rangeStart}-\${scanCount}.csv\`
+        );
 
       document.body.appendChild(
         a
@@ -727,28 +730,39 @@ export const DOCUMENT_FILES_EXPORT_SCRIPT = `(async () => {
     }
 
     const input = prompt(
-      \`נמצאו \${totalDocuments} פריטים.\\nכמה פריטים אתה רוצה לסרוק?\`,
-      String(totalDocuments)
+      \`נמצאו \${totalDocuments} פריטים.\\nאיזה פריטים לסרוק? מספר בודד (למשל 50 = מ-1 עד 50) או טווח (למשל 51-100).\`,
+      \`1-\${totalDocuments}\`
     );
 
     if (input === null) {
       return;
     }
 
+    const rangeMatch =
+      input
+        .trim()
+        .match(/^(\\d+)\\s*[-–:]\\s*(\\d+)$/);
+
+    const rangeStart =
+      rangeMatch
+        ? Number.parseInt(rangeMatch[1], 10)
+        : 1;
+
     const requestedCount =
-      Number.parseInt(
-        input,
-        10
-      );
+      rangeMatch
+        ? Number.parseInt(rangeMatch[2], 10)
+        : Number.parseInt(input, 10);
 
     if (
       !Number.isInteger(
         requestedCount
       ) ||
-      requestedCount <= 0
+      requestedCount <= 0 ||
+      rangeStart <= 0 ||
+      rangeStart > requestedCount
     ) {
       console.error(
-        'Invalid number.'
+        'Invalid number or range.'
       );
 
       return;
@@ -763,7 +777,7 @@ export const DOCUMENT_FILES_EXPORT_SCRIPT = `(async () => {
     const exportedRows = [];
 
     for (
-      let documentIndex = 1;
+      let documentIndex = rangeStart;
       documentIndex <= scanCount;
       documentIndex++
     ) {

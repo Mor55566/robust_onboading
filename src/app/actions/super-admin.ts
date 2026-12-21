@@ -44,10 +44,17 @@ import {
   type CategoryImportRow,
 } from "@/lib/category-import";
 import {
+  applyNextRunToSchedule,
   expandMissionRowsFromTransport,
   resolveMissionImportRows,
   type MissionImportRow,
+  type ParsedMissionSchedule,
 } from "@/lib/mission-import";
+import {
+  matchMissionForDescription,
+  type DescriptionTarget,
+  type MissionDescriptionImportRow,
+} from "@/lib/mission-description-import";
 import {
   classifyMissionHistoryImportRows,
   type MissionHistoryImportRow,
@@ -2816,21 +2823,43 @@ export async function importScheduledMissionsAction(
   ];
 
   // Rows without an external id (files keyed only by source_index) are
-  // matched to this complex's existing scheduled missions by title, so a
-  // re-upload updates them instead of creating duplicates.
+  // identified by title + their position in the Visitt table, stored as a
+  // synthetic external_id. A re-upload updates the same mission, while two
+  // same-named missions at different positions (e.g. in different files) stay
+  // separate. Missions imported before this had no external_id: those are still
+  // matched by title alone (each at most once) so a re-upload doesn't duplicate.
+  const positionExternalId = (row: { sourceIndex?: string; externalId: string }) => {
+    const position = Number.parseInt((row.sourceIndex ?? "").trim(), 10);
+    return !row.externalId.trim() && Number.isInteger(position) && position > 0
+      ? `visitt-position:${scopedComplexId}:${position}`
+      : null;
+  };
+  const positionExternalIds = resolved.rows
+    .map(positionExternalId)
+    .filter((id): id is string => id !== null);
   const missionsWithoutExternalId = resolved.rows.some(
     (row) => !row.externalId.trim(),
   );
   const existingTemplatesByTitle = new Map<string, string[]>();
+  const existingByPosition = new Map<string, { id: string; title: string }>();
   if (missionsWithoutExternalId) {
     const templateRows = await sql`
-      SELECT id, title
+      SELECT id, title, external_id
       FROM tasks
       WHERE type = 'template-mission'
         AND building_id IN (SELECT id FROM buildings WHERE complex_id = ${scopedComplexId})
       ORDER BY created_at ASC
     `;
     for (const row of templateRows) {
+      const externalId = (row.external_id as string | null) ?? null;
+      if (externalId && positionExternalIds.includes(externalId)) {
+        existingByPosition.set(externalId, {
+          id: row.id as string,
+          title: (row.title as string | null) ?? "",
+        });
+      }
+      // Only missions without any external_id are title-matched.
+      if (externalId) continue;
       const key = normalizeLookup((row.title as string | null) ?? "");
       if (!key) continue;
       const list = existingTemplatesByTitle.get(key) ?? [];
@@ -2916,13 +2945,36 @@ export async function importScheduledMissionsAction(
 
   try {
     for (const row of resolved.rows) {
-      const externalId = row.externalId.trim() || null;
-      // Each existing mission is matched by title at most once, so two file
-      // missions with the same title don't collapse into one.
-      const existingMissionId = externalId
-        ? (existingByExternalId.get(externalId) ?? null)
-        : (existingTemplatesByTitle.get(normalizeLookup(row.title))?.shift() ??
-          null);
+      let externalId = row.externalId.trim() || null;
+      let existingMissionId: string | null = null;
+      if (externalId) {
+        existingMissionId = existingByExternalId.get(externalId) ?? null;
+      } else {
+        const positionId = positionExternalId(row);
+        const atPosition = positionId ? existingByPosition.get(positionId) : null;
+        if (
+          positionId &&
+          atPosition &&
+          normalizeLookup(atPosition.title) === normalizeLookup(row.title)
+        ) {
+          // Same title at the same position: the same mission.
+          existingMissionId = atPosition.id;
+          externalId = positionId;
+        } else if (positionId && !atPosition) {
+          // Legacy mission (no external_id) with this title is claimed once and
+          // gets the position id; otherwise a new mission is created with it.
+          existingMissionId =
+            existingTemplatesByTitle.get(normalizeLookup(row.title))?.shift() ??
+            null;
+          externalId = positionId;
+        } else if (!positionId) {
+          existingMissionId =
+            existingTemplatesByTitle.get(normalizeLookup(row.title))?.shift() ??
+            null;
+        }
+        // Position taken by a differently-titled mission (the table shifted):
+        // create a new mission without a position id so nothing is overwritten.
+      }
       const missionId = existingMissionId ?? crypto.randomUUID();
       const categoryId = row.categoryName
         ? (categoryIdByName.get(row.categoryName.trim().toLowerCase()) ?? null)
@@ -2950,6 +3002,7 @@ export async function importScheduledMissionsAction(
         queries.push(sql`
           UPDATE tasks
           SET
+            external_id = COALESCE(${externalId}, external_id),
             opened_by_user_id = ${row.openedByUserId},
             opened_by_name = ${row.openedByName},
             building_id = ${row.buildingId},
@@ -3347,6 +3400,125 @@ async function loadMissionHistoryReferenceData(
     templatesByNormalizedTitle,
     categoriesByNormalizedName,
   };
+}
+
+/**
+ * Adds Visitt's description (and, when the file has it, the next run) to the
+ * scheduled missions already in the database. Rows are matched by title and
+ * building; nothing is created.
+ */
+export async function importMissionDescriptionsAction(
+  complexId: string,
+  rows: MissionDescriptionImportRow[],
+): Promise<{
+  error?: string;
+  updated?: number;
+  failures?: { rowNumber: number; label: string; error: string }[];
+}> {
+  const [user, dict] = await Promise.all([requireUser(), getDictionary()]);
+  if (user.role !== "super_admin") {
+    return { error: dict.errors.unauthorized };
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { error: dict.superAdmin.missionDescriptionsUploadEmpty };
+  }
+  const scopedComplexId = await resolveImportComplexId(complexId);
+  if (!scopedComplexId) return { error: dict.admin.complexNotFound };
+
+  try {
+    const missionRows = await sql`
+      SELECT
+        t.id, t.title, b.name AS building_name,
+        ms.frequency, ms.weekdays, ms.weekday, ms.interval_count,
+        ms.interval_unit, ms.start_day_of_month, ms.start_month,
+        ms.end_weekday, t.created_at
+      FROM tasks t
+      INNER JOIN buildings b ON b.id = t.building_id
+      LEFT JOIN mission_schedules ms ON ms.template_mission_id = t.id
+      WHERE t.type = 'template-mission'
+        AND b.complex_id = ${scopedComplexId}
+      ORDER BY t.created_at ASC
+    `;
+    const targets: DescriptionTarget[] = missionRows.map((row) => ({
+      id: row.id as string,
+      title: (row.title as string | null) ?? "",
+      buildingName: (row.building_name as string | null) ?? "",
+    }));
+    const missionById = new Map(missionRows.map((row) => [row.id as string, row]));
+
+    const claimed = new Set<string>();
+    const failures: { rowNumber: number; label: string; error: string }[] = [];
+    const queries: ReturnType<typeof sql>[] = [];
+    let updated = 0;
+
+    for (const row of rows) {
+      const target = matchMissionForDescription(row, targets, claimed);
+      if (!target) {
+        failures.push({
+          rowNumber: row.rowNumber,
+          label: row.title,
+          error: t(dict.superAdmin.missionDescriptionsNotFound, { title: row.title }),
+        });
+        continue;
+      }
+      claimed.add(target.id);
+      const mission = missionById.get(target.id)!;
+
+      if (row.description) {
+        queries.push(sql`
+          UPDATE tasks
+          SET description = ${row.description}, updated_at = now()
+          WHERE id = ${target.id} AND type = 'template-mission'
+        `);
+      }
+
+      if (row.nextRun && mission.frequency) {
+        const current: ParsedMissionSchedule = {
+          frequency: mission.frequency as ParsedMissionSchedule["frequency"],
+          weekdays: (mission.weekdays as number[] | null) ?? null,
+          weekday: (mission.weekday as number | null) ?? null,
+          intervalCount: (mission.interval_count as number | null) ?? null,
+          intervalUnit:
+            (mission.interval_unit as ParsedMissionSchedule["intervalUnit"]) ?? null,
+          startDayOfMonth: (mission.start_day_of_month as number | null) ?? null,
+          startMonth: (mission.start_month as number | null) ?? null,
+          endWeekday: (mission.end_weekday as number | null) ?? null,
+        };
+        const { schedule, anchorAt } = applyNextRunToSchedule(
+          current,
+          row.nextRun,
+          mission.created_at ? new Date(mission.created_at as string).toISOString() : null,
+        );
+        queries.push(sql`
+          UPDATE mission_schedules
+          SET
+            weekday = ${schedule.weekday},
+            start_day_of_month = ${schedule.startDayOfMonth ?? null},
+            start_month = ${schedule.startMonth ?? null},
+            end_weekday = ${schedule.endWeekday ?? null},
+            updated_at = now()
+          WHERE template_mission_id = ${target.id}
+        `);
+        if (anchorAt) {
+          queries.push(sql`
+            UPDATE tasks SET created_at = ${anchorAt}::timestamptz
+            WHERE id = ${target.id} AND type = 'template-mission'
+          `);
+        }
+      }
+      updated += 1;
+    }
+
+    const CHUNK = 40;
+    for (let i = 0; i < queries.length; i += CHUNK) {
+      await sql.transaction(queries.slice(i, i + CHUNK));
+    }
+    revalidatePath("/all-tasks");
+    return { updated, failures };
+  } catch (error) {
+    console.error("importMissionDescriptionsAction failed:", error);
+    return { error: dict.superAdmin.missionDescriptionsUploadFailed };
+  }
 }
 
 export async function previewMissionHistoryImportAction(

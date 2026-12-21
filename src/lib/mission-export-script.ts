@@ -1132,7 +1132,7 @@ export const MISSION_EXPORT_SCRIPT = `/*
 
     link.id = 'codex-checklist-csv-download';
     link.href = url;
-    link.download = \`assignment-checklists-\${new Date()
+    link.download = \`assignment-checklists-\${rangeFrom}-\${rangeFrom + assignmentHrefs.length - 1}-\${new Date()
       .toISOString()
       .slice(0, 10)}.csv\`;
 
@@ -1184,23 +1184,28 @@ export const MISSION_EXPORT_SCRIPT = `/*
     );
   }
 
-  const requested = Number.parseInt(
+  const rangeInput =
     prompt(
-      \`כמה משימות לחלץ? אפשר לבחור בין 1 ל-\${CONFIG.MAX_REQUESTED_ROWS} (ברירת מחדל \${CONFIG.DEFAULT_TEST_ROWS})\`,
-      String(CONFIG.DEFAULT_TEST_ROWS)
-    ) || String(CONFIG.DEFAULT_TEST_ROWS),
-    10
-  );
+      \`אילו משימות לחלץ? מספר בודד (למשל 50 = מ-1 עד 50) או טווח (למשל 51-100). עד \${CONFIG.MAX_REQUESTED_ROWS} (ברירת מחדל 1-\${CONFIG.DEFAULT_TEST_ROWS})\`,
+      \`1-\${CONFIG.DEFAULT_TEST_ROWS}\`
+    ) || \`1-\${CONFIG.DEFAULT_TEST_ROWS}\`;
+  const rangeMatch = rangeInput.trim().match(/^(\\d+)\\s*[-–:]\\s*(\\d+)$/);
+  const requestedFrom = rangeMatch ? Number.parseInt(rangeMatch[1], 10) : 1;
+  const requested = rangeMatch
+    ? Number.parseInt(rangeMatch[2], 10)
+    : Number.parseInt(rangeInput, 10);
 
   const limit = Number.isInteger(requested)
     ? Math.min(Math.max(requested, 1), CONFIG.MAX_REQUESTED_ROWS)
     : CONFIG.DEFAULT_TEST_ROWS;
+  const rangeFrom = Math.min(Math.max(requestedFrom, 1), limit);
 
-  const assignmentHrefs = await scanGridForHrefs(limit);
+  const scannedHrefs = await scanGridForHrefs(limit);
+  const assignmentHrefs = scannedHrefs.slice(rangeFrom - 1);
 
-  if (assignmentHrefs.length < limit) {
+  if (scannedHrefs.length < limit) {
     console.info(
-      \`נבחרו \${limit} משימות, אך בטבלה קיימות כרגע רק \${assignmentHrefs.length}. כולן יחולצו.\`
+      \`נבחרו משימות \${rangeFrom}-\${limit}, אך בטבלה קיימות כרגע רק \${scannedHrefs.length}. כולן יחולצו.\`
     );
   }
 
@@ -1219,6 +1224,10 @@ export const MISSION_EXPORT_SCRIPT = `/*
     const assignmentHref = assignmentHrefs[index];
 
     if (progress.done[assignmentHref]) {
+      // A resumed run may use another range: renumber to this run's position.
+      progress.done[assignmentHref].checklist.forEach((checklistRow) => {
+        checklistRow.source_index = rangeFrom + index;
+      });
       exportedAssignments.push(progress.done[assignmentHref]);
       exportedRows.push(...progress.done[assignmentHref].checklist);
       continue;
@@ -1277,7 +1286,7 @@ export const MISSION_EXPORT_SCRIPT = `/*
 
     const conditionTooltips = await readConditionTooltips(modal);
 
-    const cards = extractAssignment(modal, index, conditionTooltips);
+    const cards = extractAssignment(modal, rangeFrom - 1 + index, conditionTooltips);
     const orderResult =
       CONFIG.READ_SITE_ORDER && !progress.noOrder.includes(assignmentHref)
         ? await readSiteOrder(modal, assignmentHref)

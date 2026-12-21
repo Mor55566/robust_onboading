@@ -6,6 +6,7 @@ import {
   deleteMissionsAction,
   getDeletableMissionsAction,
   type DeletableMission,
+  importMissionDescriptionsAction,
   importMissionHistoryAction,
   importScheduledMissionsAction,
   previewMissionHistoryImportAction,
@@ -36,6 +37,12 @@ import {
   type MissionImportRow,
 } from "@/lib/mission-import";
 import {
+  buildMissionDescriptionsCsvTemplate,
+  buildMissionDescriptionsExcelTemplate,
+  parseMissionDescriptionsImportContent,
+  type MissionDescriptionImportRow,
+} from "@/lib/mission-description-import";
+import {
   buildMissionHistoryCsvTemplate,
   buildMissionHistoryExcelTemplate,
   buildOpenMissionsCsvTemplate,
@@ -58,6 +65,11 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [pauseAll, setPauseAll] = useState(false);
   const [message, setMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [descriptionsUploadOpen, setDescriptionsUploadOpen] = useState(false);
+  const [descriptionsMessage, setDescriptionsMessage] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
@@ -345,6 +357,70 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
     });
   }
 
+  async function handleDescriptionsImport(
+    rows: MissionDescriptionImportRow[],
+    reportProgress: (percent: number, counts?: ImportProgressCounts) => void,
+  ) {
+    setDescriptionsMessage(null);
+    if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
+    const total = rows.length;
+    reportProgress(0, { done: 0, total });
+
+    // Same-title rows must share a batch: the server claims each existing
+    // mission once per request, so they have to be matched together.
+    const groups = new Map<string, MissionDescriptionImportRow[]>();
+    for (const row of rows) {
+      const key = row.title.trim().toLowerCase().replace(/\s+/g, " ");
+      const group = groups.get(key);
+      if (group) group.push(row);
+      else groups.set(key, [row]);
+    }
+    const BATCH_SIZE = 40;
+    const batches: MissionDescriptionImportRow[][] = [];
+    let current: MissionDescriptionImportRow[] = [];
+    for (const group of groups.values()) {
+      if (current.length > 0 && current.length + group.length > BATCH_SIZE) {
+        batches.push(current);
+        current = [];
+      }
+      current.push(...group);
+    }
+    if (current.length > 0) batches.push(current);
+
+    let updated = 0;
+    let done = 0;
+    const failures: ImportFailure[] = [];
+    for (const batch of batches) {
+      const result = await importMissionDescriptionsAction(complexId, batch);
+      if (result.error) {
+        if (failures.length === 0 && updated === 0) return { error: result.error };
+        failures.push({
+          rowNumber: batch[0]!.rowNumber,
+          label: batch[0]!.title,
+          error: result.error,
+        });
+        break;
+      }
+      updated += result.updated ?? 0;
+      failures.push(...(result.failures ?? []));
+      done += batch.length;
+      reportProgress((done / total) * 100, { done, total });
+    }
+
+    void refreshUploadStatus();
+    if (failures.length > 0) {
+      failures.sort((a, b) => a.rowNumber - b.rowNumber);
+      return { failures, succeeded: updated };
+    }
+    setDescriptionsMessage({
+      type: "success",
+      text: t(dict.superAdmin.missionDescriptionsUploadSuccess, {
+        updated,
+        skipped: 0,
+      }),
+    });
+  }
+
   return (
     <div className="space-y-4">
       <UploadMessage message={message} />
@@ -462,6 +538,71 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
         open={guideOpen}
         dict={dict}
         onClose={() => setGuideOpen(false)}
+      />
+
+      <UploadMessage message={descriptionsMessage} />
+
+      <UploadCard
+        title={dict.superAdmin.missionDescriptionsUploadTitle}
+        subtitle={dict.superAdmin.missionDescriptionsUploadSubtitle}
+        buttonLabel={dict.admin.uploadData}
+        onOpen={() => setDescriptionsUploadOpen(true)}
+        disabled={!complexId}
+      />
+
+      <DataUploadModal
+        open={descriptionsUploadOpen}
+        dict={dict}
+        copy={{
+          title: dict.superAdmin.missionDescriptionsUploadTitle,
+          subtitle: dict.superAdmin.missionDescriptionsUploadSubtitle,
+          empty: dict.superAdmin.missionDescriptionsUploadEmpty,
+          invalid: dict.superAdmin.missionHistoryUploadInvalid,
+          invalidRow: dict.superAdmin.missionDescriptionsUploadInvalidRow,
+          missingDescription:
+            dict.superAdmin.missionDescriptionsUploadMissingRequired,
+        }}
+        csvFilename="mission-descriptions-template.csv"
+        excelFilename="mission-descriptions-template.xls"
+        buildCsv={buildMissionDescriptionsCsvTemplate}
+        buildExcel={buildMissionDescriptionsExcelTemplate}
+        parse={(content, fileName) => {
+          const parsed = parseMissionDescriptionsImportContent(content, fileName);
+          if ("error" in parsed && parsed.message === "__missing_required__") {
+            return {
+              error: parsed.error,
+              message: dict.superAdmin.missionDescriptionsUploadMissingRequired,
+            };
+          }
+          if ("error" in parsed && parsed.message?.startsWith("__row__:")) {
+            const row = parsed.message.slice("__row__:".length);
+            return {
+              error: parsed.error,
+              message: t(dict.superAdmin.uploadRowError, {
+                row,
+                message: dict.superAdmin.missionDescriptionsUploadInvalidRow,
+              }),
+            };
+          }
+          return parsed;
+        }}
+        preview={(rows) =>
+          rows.map((row) => ({
+            key: `mission-description-${row.rowNumber}`,
+            label: row.title.slice(0, 80),
+            detail:
+              [
+                row.buildings.join(", ") || null,
+                row.description ? row.description.slice(0, 60) : null,
+                row.nextRun,
+              ]
+                .filter(Boolean)
+                .join(" · ") || undefined,
+            action: "update" as const,
+          }))
+        }
+        onClose={() => setDescriptionsUploadOpen(false)}
+        onImport={handleDescriptionsImport}
       />
 
       <UploadMessage message={historyMessage} />

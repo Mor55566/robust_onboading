@@ -54,6 +54,8 @@ export type MissionImportRow = {
   externalId: string;
   /** Groups the file rows (one per checklist item) that form one mission. */
   groupKey?: string;
+  /** The mission's position in the Visitt table (source_index column), when the file has one. */
+  sourceIndex?: string;
   title: string;
   frequency: string;
   skipHolidays: boolean;
@@ -1185,6 +1187,8 @@ export function parseMissionsImportContent(
       isPaused,
       externalId,
       groupKey,
+      sourceIndex:
+        sourceIndexIndex >= 0 ? (cells[sourceIndexIndex] ?? "").trim() : "",
       title,
       frequency,
       buildings:
@@ -1483,6 +1487,7 @@ function resolveMissionLocations(options: {
 export type ResolvedMissionImportRow = {
   rowNumber: number;
   externalId: string;
+  sourceIndex?: string;
   title: string;
   description: string;
   schedule: ParsedMissionSchedule;
@@ -1660,6 +1665,7 @@ export function resolveMissionImportRows(options: {
     resolved.push({
       rowNumber: row.rowNumber,
       externalId: row.externalId,
+      sourceIndex: row.sourceIndex,
       title: row.title,
       description: row.description.trim() || row.title,
       schedule,

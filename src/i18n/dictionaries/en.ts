@@ -296,6 +296,17 @@ export const en = {
     openMissionsUnmatchedTitle:
       "No scheduled mission found with the title “{title}” — imported without a checklist",
     openMissionsStatusOpen: "Open",
+    missionDescriptionsUploadTitle: "Upload task descriptions",
+    missionDescriptionsUploadSubtitle:
+      "Upload the Visitt scheduled-missions export (the one with a תיאור column). Each row is matched to an existing scheduled mission by its title (שם) and building (בניינים), and the description is added to it. If the file has a next run (ריצה הבאה) it is applied to the mission too. Nothing is created — run the scheduled missions upload first.",
+    missionDescriptionsUploadEmpty: "The file has no rows with a description or next run.",
+    missionDescriptionsUploadMissingRequired:
+      "Could not find required columns (שם and תיאור). Use the template or a Visitt export.",
+    missionDescriptionsUploadInvalidRow: "Some rows are missing שם.",
+    missionDescriptionsNotFound:
+      "No scheduled mission found with the title “{title}” — skipped",
+    missionDescriptionsUploadFailed: "Descriptions upload failed. Please try again.",
+    missionDescriptionsUploadSuccess: "Updated {updated} missions, {skipped} not found.",
     filesSubtitle:
       "Upload document tags, documents, and document files from CSV or Excel templates",
     fileTagsUploadTitle: "Upload file tags",
