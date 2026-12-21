@@ -929,6 +929,18 @@ export function parseMissionFrequency(value: string): ParsedMissionSchedule {
   return tryParseMissionFrequency(value) ?? { ...DEFAULT_IMPORT_SCHEDULE };
 }
 
+/** Visitt's "one-time" frequency: not a schedule, so such rows are not imported. */
+export function isOneTimeFrequency(value: string): boolean {
+  const normalized = normalizeLookup(value).replace(/\s*-\s*/g, " ");
+  return (
+    normalized === "חד פעמית" ||
+    normalized === "חד פעמי" ||
+    normalized === "חדפעמית" ||
+    normalized === "one time" ||
+    normalized === "once"
+  );
+}
+
 /** Parse error message prefix; the rest is "<row>:<frequency value>". */
 export const UNKNOWN_FREQUENCY_PREFIX = "__unknown_frequency__:";
 /** Parse error message prefix; the rest lists the affected mission titles. */
@@ -1055,6 +1067,14 @@ export function parseMissionsImportContent(
   for (let i = 1; i < raw.rows.length; i += 1) {
     const cells = raw.rows[i]!;
     if (cells.every((cell) => !cell.trim())) continue;
+
+    // One-time missions ("חד פעמית") have no schedule to import: skipped.
+    if (
+      frequencyIndex >= 0 &&
+      isOneTimeFrequency(cells[frequencyIndex] ?? "")
+    ) {
+      continue;
+    }
 
     const rowNumber = i + 1;
     const externalId =

@@ -55,6 +55,16 @@ describe("scheduled missions CSV import", () => {
     assert.equal(parsed.rows[0]?.checklistItems.length, 2);
   });
 
+  it("skips one-time (חד פעמית) missions instead of rejecting the file", () => {
+    const parsed = parseMissionsImportContent(
+      "source_index,assignment_name,frequency,checklist_name\n1,קליטת עובד,חד פעמית,תג\n1,קליטת עובד,חד פעמית,מחשב\n2,ניקיון,חודשית,בדוק",
+      "export.csv",
+    );
+    assert.ok(!("error" in parsed), JSON.stringify(parsed));
+    assert.equal(parsed.rows.length, 1);
+    assert.equal(parsed.rows[0]?.title, "ניקיון");
+  });
+
   it("defaults missing holiday columns to false", () => {
     const parsed = parseMissionsImportContent(
       "source_index,assignment_name\n1,בדיקה", "legacy.csv",
