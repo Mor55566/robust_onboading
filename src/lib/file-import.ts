@@ -82,9 +82,10 @@ function resolveImportedResidentId(
     (resident) =>
       normalizeLookup(resident.display_name) === normalizeLookup(importedName),
   );
-  if (matches.length !== 1) {
-    return { ok: false, value: trimmed };
-  }
+  // A resident that doesn't exist is skipped: the document still imports,
+  // just without a resident. Only an ambiguous name is rejected.
+  if (matches.length === 0) return { ok: true, id: null };
+  if (matches.length > 1) return { ok: false, value: trimmed };
   return { ok: true, id: matches[0]!.id };
 }
 

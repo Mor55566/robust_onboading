@@ -418,7 +418,7 @@ describe("file series import (documents CSV, series-only)", () => {
     assert.equal(result.items[0]?.residentId, null);
   });
 
-  it("rejects a resident that does not exist in the resolved complex", () => {
+  it("imports without a resident when it does not exist in the resolved complex", () => {
     const result = resolveFileImportRows({
       rows: [
         fileRow({
@@ -433,10 +433,9 @@ describe("file series import (documents CSV, series-only)", () => {
       residents: [],
     });
 
-    assert.equal(result.ok, false);
-    if (result.ok) return;
-    assert.equal(result.code, "resident");
-    assert.equal(result.value, "דייר - מנדיי");
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.items[0]?.residentId, null);
   });
 });
 

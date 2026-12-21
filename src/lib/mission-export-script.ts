@@ -44,6 +44,17 @@ export const MISSION_EXPORT_SCRIPT = `/*
     ORDER_STEP_TITLE: 'סדר',
     ORDER_ROW_SELECTOR: '.site-sort-wrapper[data-id]',
     ORDER_TIMEOUT_MS: 6000,
+    // White edit page: go back and retry ⋯ → "ערוך" this many times.
+    EDIT_MAX_ATTEMPTS: 4,
+    // Visitt's "סדר" step crashes (white page) if it opens before the company
+    // data has loaded, so wait for Visitt's own queries to finish first.
+    EDIT_SETTLE_MIN_MS: 1500,
+    EDIT_DATA_QUIET_MS: 600,
+    EDIT_DATA_TIMEOUT_MS: 15000,
+    EDIT_DATA_FALLBACK_MS: 4000,
+    PROGRESS_KEY: 'visitt-export-progress-v1',
+    EDIT_RETRY_WAIT_MIN_MS: 1500,
+    EDIT_RETRY_WAIT_MAX_MS: 2500,
     TRIGGER_SELECTOR: '.trigger-indicator',
     TOOLTIP_SELECTOR: '#tooltip-root .Tooltip .Tooltip-after',
     TOOLTIP_TIMEOUT_MS: 2000,
@@ -217,6 +228,63 @@ export const MISSION_EXPORT_SCRIPT = `/*
     return null;
   }
 
+  // Why the crash happens (read from Visitt's own code, confirmed by hand on
+  // 2026-12-21): the "סדר" step reports an analytics event that reads
+  // company._id, and company comes from a query that may still be loading
+  // when "סדר" is clicked right after the wizard appears. Waiting about 8
+  // seconds before clicking made the same task open without any crash. So:
+  // wait until the Apollo client (window.__APOLLO_CLIENT__) has no loading
+  // query. Without a client, fall back to a fixed wait.
+  async function waitForVisittData() {
+    await sleep(CONFIG.EDIT_SETTLE_MIN_MS);
+    const client = window.__APOLLO_CLIENT__;
+    if (!client || typeof client.getObservableQueries !== 'function') {
+      await sleep(CONFIG.EDIT_DATA_FALLBACK_MS);
+      return;
+    }
+    const started = Date.now();
+    let quietSince = null;
+    while (Date.now() - started < CONFIG.EDIT_DATA_TIMEOUT_MS) {
+      let loading = false;
+      try {
+        loading = [...client.getObservableQueries('active').values()].some(
+          (query) => query.getCurrentResult().loading
+        );
+      } catch (error) {
+        loading = false;
+      }
+      if (loading) {
+        quietSince = null;
+      } else {
+        quietSince = quietSince ?? Date.now();
+        if (Date.now() - quietSince >= CONFIG.EDIT_DATA_QUIET_MS) return;
+      }
+      await sleep(100);
+    }
+    console.warn('[סדר] Visitt עדיין טוען נתונים; ממשיך בכל זאת.');
+  }
+
+  // Visitt's own edit wizard crashes (white page) on some tasks when the "סדר"
+  // step opens: TypeError reading '_id' of undefined. The page cannot be
+  // recovered without a reload, which kills this script, so progress is kept
+  // in localStorage: run the script again and finished tasks are skipped, and
+  // tasks that crashed are exported in card order without the "סדר" step.
+  function loadProgress() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CONFIG.PROGRESS_KEY) || 'null');
+      if (saved && typeof saved === 'object') {
+        return { done: saved.done || {}, noOrder: saved.noOrder || [] };
+      }
+    } catch (error) {
+      console.warn('[התקדמות] לא ניתן לקרוא התקדמות שמורה.', error);
+    }
+    return { done: {}, noOrder: [] };
+  }
+
+  function saveProgress(progress) {
+    localStorage.setItem(CONFIG.PROGRESS_KEY, JSON.stringify(progress));
+  }
+
   // Reads the location order from the edit wizard's "סדר" step, the way it
   // was checked by hand step by step:
   //   1. open ⋯ only when "ערוך" is not already showing (clicking ⋯ while
@@ -273,21 +341,60 @@ export const MISSION_EXPORT_SCRIPT = `/*
       return { siteOrder: [], returned: true };
     }
 
-    await randomDelay(CONFIG.BEFORE_OPTION_CLICK_MIN_MS, CONFIG.BEFORE_OPTION_CLICK_MAX_MS);
-    editLink.click();
-    console.log('[סדר] נכנס ל"ערוך"');
+    // The edit page sometimes comes up as a white page (the wizard never
+    // renders). A retry by hand fixes it, so do the same: if the "סדר" step
+    // does not show up, go back to the task window and try ⋯ → "ערוך" again.
+    const findStepButton = () => {
+      const step = [...document.querySelectorAll('.stepper-wrapper .step-wrapper')].find(
+        (element) =>
+          clean(element.querySelector('.step-title')?.textContent) ===
+          CONFIG.ORDER_STEP_TITLE
+      );
+      return step?.querySelector('button.step-number-button[type="button"]') || null;
+    };
 
     let siteOrder = [];
-    try {
-      const stepButton = await waitFor(() => {
-        const step = [...document.querySelectorAll('.stepper-wrapper .step-wrapper')].find(
-          (element) =>
-            clean(element.querySelector('.step-title')?.textContent) ===
-            CONFIG.ORDER_STEP_TITLE
-        );
-        return step?.querySelector('button.step-number-button[type="button"]') || null;
-      }, CONFIG.ORDER_TIMEOUT_MS, 'the "סדר" step');
+    let stepButton = null;
+    for (let attempt = 1; attempt <= CONFIG.EDIT_MAX_ATTEMPTS && !stepButton; attempt += 1) {
+      if (attempt > 1) {
+        // Back to the task window with the ⋯ menu available again.
+        if (location.pathname.endsWith('/edit')) history.back();
+        const back = await waitFor(
+          () => (!location.pathname.endsWith('/edit') && (visibleModal() || document.querySelector(CONFIG.GRID_SELECTOR))) || null,
+          CONFIG.CLOSE_NAVIGATION_TIMEOUT_MS,
+          'the task window after a blank edit page'
+        ).catch(() => null);
+        if (!back || !visibleModal()) {
+          console.warn('[סדר] לא חזר לחלון המשימה אחרי עמוד לבן; המשימה תיוצא לפי סדר הכרטיסים.');
+          return { siteOrder: [], returned: !location.pathname.endsWith('/edit') };
+        }
+        await randomDelay(CONFIG.EDIT_RETRY_WAIT_MIN_MS, CONFIG.EDIT_RETRY_WAIT_MAX_MS);
+        editLink = findEditLink();
+        if (!editLink) {
+          const toggle = currentToggle();
+          if (toggle instanceof HTMLElement) toggle.click();
+          editLink = await waitFor(findEditLink, 1500, 'the "ערוך" link').catch(() => null);
+        }
+        if (!editLink) {
+          console.warn('[סדר] "ערוך" לא הופיע בניסיון חוזר; המשימה תיוצא לפי סדר הכרטיסים.');
+          return { siteOrder: [], returned: true };
+        }
+      }
 
+      await randomDelay(CONFIG.BEFORE_OPTION_CLICK_MIN_MS, CONFIG.BEFORE_OPTION_CLICK_MAX_MS);
+      editLink.click();
+      console.log('[סדר] נכנס ל"ערוך", ניסיון', attempt);
+
+      stepButton = await waitFor(findStepButton, CONFIG.ORDER_TIMEOUT_MS, 'the "סדר" step').catch(() => null);
+      if (!stepButton) {
+        console.warn('[סדר] עמוד העריכה לא נטען (כנראה עמוד לבן), ניסיון', attempt, 'מתוך', CONFIG.EDIT_MAX_ATTEMPTS);
+      }
+    }
+
+    try {
+      if (!stepButton) throw new Error('The edit wizard never rendered');
+
+      await waitForVisittData();
       await randomDelay(CONFIG.BEFORE_OPTION_CLICK_MIN_MS, CONFIG.BEFORE_OPTION_CLICK_MAX_MS);
       stepButton.click();
 
@@ -311,6 +418,10 @@ export const MISSION_EXPORT_SCRIPT = `/*
       console.log('[סדר] נקראו', siteOrder.length, 'מיקומים');
     } catch (error) {
       console.warn('[סדר] מסך הסדר לא נקרא; המשימה תיוצא לפי סדר הכרטיסים.', error);
+      // The wizard is gone and nothing replaced it: Visitt's React tree crashed.
+      if (!document.querySelector('.stepper-wrapper') && !document.querySelector(CONFIG.EDIT_FORM_SELECTOR)) {
+        return { siteOrder: [], returned: false, crashed: true };
+      }
     }
 
     if (location.pathname.endsWith('/edit')) {
@@ -1095,9 +1206,23 @@ export const MISSION_EXPORT_SCRIPT = `/*
 
   const exportedRows = [];
   const exportedAssignments = [];
+  const progress = loadProgress();
+  const skippedCount = assignmentHrefs.filter((href) => progress.done[href]).length;
+  if (skippedCount || progress.noOrder.length) {
+    console.info(
+      \`[התקדמות] ממשיך מריצה קודמת: \${skippedCount} משימות כבר חולצו, \${progress.noOrder.length} יחולצו בלי סדר מיקומים.\`
+    );
+  }
+  const tableUrlAtStart = location.href;
 
   for (let index = 0; index < assignmentHrefs.length; index += 1) {
     const assignmentHref = assignmentHrefs[index];
+
+    if (progress.done[assignmentHref]) {
+      exportedAssignments.push(progress.done[assignmentHref]);
+      exportedRows.push(...progress.done[assignmentHref].checklist);
+      continue;
+    }
 
     const row = await findAssignmentLinkByScrolling(assignmentHref);
 
@@ -1153,10 +1278,29 @@ export const MISSION_EXPORT_SCRIPT = `/*
     const conditionTooltips = await readConditionTooltips(modal);
 
     const cards = extractAssignment(modal, index, conditionTooltips);
-    const { siteOrder, returned } = CONFIG.READ_SITE_ORDER
-      ? await readSiteOrder(modal, assignmentHref)
-      : { siteOrder: [], returned: true };
+    const orderResult =
+      CONFIG.READ_SITE_ORDER && !progress.noOrder.includes(assignmentHref)
+        ? await readSiteOrder(modal, assignmentHref)
+        : { siteOrder: [], returned: true };
+    const { siteOrder, returned } = orderResult;
+
+    if (orderResult.crashed) {
+      // Remember it and reload the table; the next run skips "סדר" for this task.
+      progress.noOrder.push(assignmentHref);
+      saveProgress(progress);
+      console.warn(
+        '[קריסה] Visitt קרס במסך "סדר" של המשימה הזו. טוען מחדש את הטבלה. אחרי הטעינה הדבק והרץ שוב את הסקריפט (אותה כמות משימות): ההתקדמות נשמרה.',
+        assignmentHref
+      );
+      setTimeout(() => location.assign(tableUrlAtStart), 1500);
+      return exportedAssignments;
+    }
+
     const extracted = buildAssignmentExport(cards, siteOrder);
+    if (returned) {
+      progress.done[assignmentHref] = extracted;
+      saveProgress(progress);
+    }
 
     exportedAssignments.push(extracted);
     exportedRows.push(...extracted.checklist);
@@ -1234,6 +1378,9 @@ export const MISSION_EXPORT_SCRIPT = `/*
 
   console.table(exportedRows);
   console.log('Structured extraction for DB use:', exportedAssignments);
+  if (exportedAssignments.length === assignmentHrefs.length) {
+    localStorage.removeItem(CONFIG.PROGRESS_KEY);
+  }
 
   if (exportedRows.length) {
     offerCsvDownload(exportedRows);
