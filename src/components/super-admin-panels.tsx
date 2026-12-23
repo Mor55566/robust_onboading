@@ -352,7 +352,7 @@ export function SuperAdminPanels({ dict }: { dict: Dictionary }) {
               {dict.superAdmin.deleteTicketsTitle}
             </h2>
             <p className="text-sm text-[var(--text-muted)]">
-              {dict.superAdmin.deleteTicketsCloudinaryHint}
+              {dict.superAdmin.deleteTicketsAttachmentsHint}
             </p>
           </div>
           <button
@@ -710,7 +710,7 @@ function DeleteTicketsModal({
               <p className="text-sm font-medium leading-relaxed text-[var(--danger)]" role="alert">
                 {t(dict.superAdmin.deleteTicketsAreYouSure, { count: selected.size })}
               </p>
-              <p className="text-xs text-[var(--text-muted)]">{dict.superAdmin.deleteTicketsCloudinaryHint}</p>
+              <p className="text-xs text-[var(--text-muted)]">{dict.superAdmin.deleteTicketsAttachmentsHint}</p>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -732,7 +732,7 @@ function DeleteTicketsModal({
             </div>
           ) : (
             <>
-              <p className="mb-3 text-xs text-[var(--text-muted)]">{dict.superAdmin.deleteTicketsCloudinaryHint}</p>
+              <p className="mb-3 text-xs text-[var(--text-muted)]">{dict.superAdmin.deleteTicketsAttachmentsHint}</p>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-sm text-[var(--text-muted)]">
                   {t(dict.superAdmin.deleteTicketsSelected, { count: selected.size })}

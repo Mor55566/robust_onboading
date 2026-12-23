@@ -75,7 +75,7 @@ export const en = {
     deleteTicketsDeleting: "Deleting…",
     deleteTicketsSuccess: "Deleted {count} tickets",
     deleteTicketsFailed: "Could not delete the selected tickets. Please try again.",
-    deleteTicketsCloudinaryHint: "All attached images and files will also be permanently deleted.",
+    deleteTicketsAttachmentsHint: "Attached images and files will be removed from the tickets too.",
     deleteMissions: "Delete missions",
     deleteMissionsTitle: "Delete scheduled missions",
     deleteMissionsHint: "Hide scheduled missions from the complex's mission management. Their schedules are paused; history and open missions are not changed.",
@@ -90,7 +90,7 @@ export const en = {
     deleteMissionsFailed: "Could not delete the selected missions. Please try again.",
     uploadTitle: "Upload tasks",
     uploadSubtitle:
-      "Download the template, fill in your tasks, then upload the file. Extra columns from Visitt exports are ignored. Supported: description, urgency, status, created date, due date, building, location, category, subcategory, call number, reporter, assignees, opening images, solution images, solution text, close date, and closed by. Image URL columns (תמונות הקריאה / תמונות התיקון) are downloaded and stored in your Cloudinary account.",
+      "Download the template, fill in your tasks, then upload the file. Extra columns from Visitt exports are ignored. Supported: description, urgency, status, created date, due date, building, location, category, subcategory, call number, reporter, assignees, opening images, solution images, solution text, close date, and closed by. Image URL columns (תמונות הקריאה / תמונות התיקון) are downloaded and stored in the system's storage.",
     uploadEmpty: "The file has no task rows.",
     uploadInvalid: "Could not read this file. Use the CSV or Excel template.",
     uploadMissingDescription:
@@ -175,7 +175,7 @@ export const en = {
     equipmentUploadInvalid: "The file could not be read. Use the equipment template.",
     equipmentUploadInvalidRow: "An equipment row is invalid.",
     equipmentUploadSuccess: "Imported {created} new equipment items and updated {updated} items.",
-    imageImportFailed: "Could not copy image into Cloudinary: {url}",
+    imageImportFailed: "Could not copy image to storage: {url}",
     buildingNotFound: "Building “{name}” was not found",
     complexNotFound: "Complex “{name}” was not found",
     locationNotFound: "Location “{location}” was not found",
@@ -377,7 +377,7 @@ export const en = {
     filesUploadFailed: "Could not import documents",
     fileAttachmentsUploadTitle: "Upload document files",
     fileAttachmentsUploadSubtitle:
-      "Select a complex, then upload a documents export. Rows are matched to a document by external_id — that series must already exist from the documents upload. created_by_name is matched to a user in the complex and saved as the document creator; if it is blank or has no match, the creator is left empty. Only Cloudinary storage_url values can be uploaded; other URLs are rejected. Image URLs are copied into Cloudinary. CSV file URLs are skipped.",
+      "Select a complex, then upload a documents export. Rows are matched to a document by external_id — that series must already exist from the documents upload. created_by_name is matched to a user in the complex and saved as the document creator; if it is blank or has no match, the creator is left empty. Only Cloudinary storage_url values can be uploaded; other URLs are rejected. Image URLs are copied into the system's storage. CSV file URLs are skipped.",
     fileAttachmentsUploadEmpty: "The file has no document file rows.",
     fileAttachmentsUploadInvalid:
       "Could not read this file. Use a documents export with external_id and storage_url.",
@@ -524,7 +524,7 @@ export const en = {
     deleteConfirm: "Delete this document and all of its versions?",
     deleteSeries: "Delete document",
     deleteSeriesConfirm:
-      "Delete this document and all of its versions? All attached files will also be removed from Cloudinary. This cannot be undone.",
+      "Delete this document and all of its versions? This cannot be undone.",
     deleteVersion: "Delete file",
     deleteVersionTitle: "Delete file",
     deleteVersionConfirm:
@@ -1824,10 +1824,6 @@ export const en = {
     attachmentDeleteFailed: "Could not delete the file. Try again.",
     s3NotConfigured:
       "File storage (S3) is not configured. Set AWS_REGION, S3_BUCKET and the AWS access keys in .env.local.",
-    cloudinaryNotConfigured:
-      "File uploads are not configured. Set CLOUDINARY_URL in .env.local.",
-    cloudinaryPermissionDenied:
-      "Cloudinary API key cannot upload files. In Cloudinary Settings → API Keys, enable Create/Upload on the key (or add an unsigned upload preset as CLOUDINARY_UPLOAD_PRESET).",
   },
 };
 

@@ -77,7 +77,7 @@ export const he: Dictionary = {
     deleteTicketsDeleting: "מוחק…",
     deleteTicketsSuccess: "נמחקו {count} קריאות",
     deleteTicketsFailed: "לא ניתן למחוק את הקריאות שנבחרו. נסו שוב.",
-    deleteTicketsCloudinaryHint: "כל התמונות והקבצים המצורפים יימחקו גם הם לצמיתות.",
+    deleteTicketsAttachmentsHint: "גם התמונות והקבצים המצורפים יוסרו מהקריאות.",
     deleteMissions: "מחיקת משימות",
     deleteMissionsTitle: "מחיקת משימות מתוזמנות",
     deleteMissionsHint: "הסתרת משימות מתוזמנות מניהול המשימות של המתחם. לוח הזמנים שלהן מושהה, וההיסטוריה והמשימות הפתוחות לא משתנות.",
@@ -92,7 +92,7 @@ export const he: Dictionary = {
     deleteMissionsFailed: "לא ניתן למחוק את המשימות שנבחרו. נסו שוב.",
     uploadTitle: "העלאת קריאות",
     uploadSubtitle:
-      "הורידו את התבנית, מלאו את הקריאות, והעלו את הקובץ. עמודות נוספות מייצוא Visitt יתעלמו. נתמך: תיאור, דחיפות, סטאטוס, תאריך יצירה, תאריך אחרון לטיפול, בניין, מיקום, קטגוריה, תת קטגוריה, מספר קריאה, מדווח, משתמש משויך, תמונות הקריאה, תמונות התיקון, פתרון, תאריך סגירה ונסגר ע״י. כתובות תמונה בעמודות תמונות הקריאה / תמונות התיקון מורדות ונשמרות בחשבון ה-Cloudinary שלכם.",
+      "הורידו את התבנית, מלאו את הקריאות, והעלו את הקובץ. עמודות נוספות מייצוא Visitt יתעלמו. נתמך: תיאור, דחיפות, סטאטוס, תאריך יצירה, תאריך אחרון לטיפול, בניין, מיקום, קטגוריה, תת קטגוריה, מספר קריאה, מדווח, משתמש משויך, תמונות הקריאה, תמונות התיקון, פתרון, תאריך סגירה ונסגר ע״י. כתובות תמונה בעמודות תמונות הקריאה / תמונות התיקון מורדות ונשמרות באחסון המערכת.",
     uploadEmpty: "הקובץ לא מכיל שורות קריאות.",
     uploadInvalid: "לא ניתן לקרוא את הקובץ. השתמשו בתבנית CSV או Excel.",
     uploadMissingDescription:
@@ -177,7 +177,7 @@ export const he: Dictionary = {
     equipmentUploadInvalid: "לא ניתן לקרוא את הקובץ. השתמשו בתבנית הציוד.",
     equipmentUploadInvalidRow: "אחת משורות הציוד אינה תקינה.",
     equipmentUploadSuccess: "יובאו {created} פריטי ציוד חדשים ועודכנו {updated} פריטים.",
-    imageImportFailed: "לא ניתן להעתיק את התמונה ל-Cloudinary: {url}",
+    imageImportFailed: "לא ניתן להעתיק את התמונה לאחסון: {url}",
     buildingNotFound: "הבניין “{name}” לא נמצא",
     complexNotFound: "המתחם “{name}” לא נמצא",
     locationNotFound: "המיקום “{location}” לא נמצא",
@@ -376,7 +376,7 @@ export const he: Dictionary = {
     filesUploadFailed: "לא ניתן לייבא מסמכים",
     fileAttachmentsUploadTitle: "העלאת קבצי מסמכים",
     fileAttachmentsUploadSubtitle:
-      "בחרו מתחם והעלו ייצוא מסמכים. שורות מותאמות למסמך לפי external_id — חייבת להיות סדרה קיימת מאותו מזהה (מהעלאת המסמכים). created_by_name משויך למשתמש במתחם ונשמר כיוצר המסמך; אם השדה ריק או שאין התאמה, שדה היוצר נשאר ריק. אפשר להעלות רק קבצים עם storage_url ב-Cloudinary; כתובות אחרות נדחות. כתובות תמונות מועתקות ל-Cloudinary. קישורי CSV לא מועלים.",
+      "בחרו מתחם והעלו ייצוא מסמכים. שורות מותאמות למסמך לפי external_id — חייבת להיות סדרה קיימת מאותו מזהה (מהעלאת המסמכים). created_by_name משויך למשתמש במתחם ונשמר כיוצר המסמך; אם השדה ריק או שאין התאמה, שדה היוצר נשאר ריק. אפשר להעלות רק קבצים עם storage_url ב-Cloudinary; כתובות אחרות נדחות. כתובות תמונות מועתקות לאחסון המערכת. קישורי CSV לא מועלים.",
     fileAttachmentsUploadEmpty: "הקובץ לא מכיל שורות קבצי מסמכים.",
     fileAttachmentsUploadInvalid:
       "לא ניתן לקרוא את הקובץ. השתמשו בייצוא מסמכים עם external_id ו-storage_url.",
@@ -521,7 +521,7 @@ export const he: Dictionary = {
     deleteConfirm: "למחוק את המסמך ואת כל הגרסאות שלו?",
     deleteSeries: "מחיקת מסמך",
     deleteSeriesConfirm:
-      "למחוק את המסמך ואת כל הגרסאות שלו? כל הקבצים המצורפים יימחקו גם מ-Cloudinary. לא ניתן לבטל פעולה זו.",
+      "למחוק את המסמך ואת כל הגרסאות שלו? לא ניתן לבטל פעולה זו.",
     deleteVersion: "מחיקת קובץ",
     deleteVersionTitle: "מחיקת קובץ",
     deleteVersionConfirm:
@@ -1813,9 +1813,5 @@ export const he: Dictionary = {
     attachmentDeleteFailed: "לא ניתן למחוק את הקובץ. נסו שוב.",
     s3NotConfigured:
       "אחסון הקבצים (S3) לא מוגדר. יש להגדיר AWS_REGION, S3_BUCKET ומפתחות AWS ב-.env.local.",
-    cloudinaryNotConfigured:
-      "העלאת קבצים לא מוגדרת. יש להגדיר CLOUDINARY_URL ב-.env.local.",
-    cloudinaryPermissionDenied:
-      "מפתח ה-API של Cloudinary לא מורשה להעלות קבצים. בהגדרות Cloudinary → API Keys יש להפעיל Create/Upload על המפתח (או להוסיף unsigned upload preset כ-CLOUDINARY_UPLOAD_PRESET).",
   },
 };

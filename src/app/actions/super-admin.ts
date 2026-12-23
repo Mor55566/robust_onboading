@@ -9,14 +9,7 @@ import { usersSql } from "@/lib/users-db";
 import { getDictionary } from "@/i18n/get-dictionary";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { t } from "@/i18n/t";
-import {
-  CloudinaryConfigError,
-  deleteCloudinaryByUrls,
-  describeStoredUrl,
-  isOwnCloudinaryUrl,
-  fileNameForMime,
-  type UploadedFile,
-} from "@/lib/cloudinary";
+import { fileNameForMime, type UploadedFile } from "@/lib/file-meta";
 import {
   S3ConfigError,
   S3UploadError,
@@ -772,20 +765,6 @@ export async function deleteTicketsAction(
     return { error: dict.superAdmin.deleteTicketsNoneSelected };
   }
 
-  const attachmentRows = await sql`
-    SELECT storage_url
-    FROM task_attachments
-    WHERE task_id = ANY(${validIds}::uuid[])
-    UNION ALL
-    SELECT ca.storage_url
-    FROM comment_attachments ca
-    JOIN task_comments c ON c.id = ca.comment_id
-    WHERE c.task_id = ANY(${validIds}::uuid[])
-  `;
-  const storageUrls = attachmentRows.map((row) => row.storage_url as string);
-
-  // Delete the rows first: if the DB rejects the delete, the tickets must keep
-  // their attachments instead of pointing at files already gone from Cloudinary.
   try {
     await sql.transaction([
       sql`
@@ -808,15 +787,6 @@ export async function deleteTicketsAction(
         ? `${dict.superAdmin.deleteTicketsFailed} (${detail})`
         : dict.superAdmin.deleteTicketsFailed,
     };
-  }
-
-  if (storageUrls.length > 0) {
-    try {
-      await deleteCloudinaryByUrls(storageUrls);
-    } catch (error) {
-      // The tickets are already gone; leftover files are only orphaned storage.
-      console.error("Cloudinary bulk delete failed:", error);
-    }
   }
 
   revalidatePath("/");
@@ -1414,18 +1384,14 @@ export async function createUserAction(
   return { user: { id: userId, fullName: parsed.data.fullName, email } };
 }
 
-function isForeignCloudinaryUrl(url: string): boolean {
+/** Visitt's own Cloudinary account: a link there is never kept, only copied. */
+function isVisittStorageUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    if (!/(^|\.)cloudinary\.com$/i.test(parsed.hostname)) return false;
-    const path = parsed.pathname.toLowerCase();
-    if (path.includes("/gantzi/")) return true;
-    const ourCloud =
-      process.env.CLOUDINARY_CLOUD_NAME?.trim().toLowerCase() ||
-      process.env.CLOUDINARY_URL?.match(/@([^/?]+)/i)?.[1]?.toLowerCase() ||
-      "";
-    if (ourCloud) return !path.includes(`/${ourCloud}/`);
-    return false;
+    return (
+      /(^|\.)cloudinary\.com$/i.test(parsed.hostname) &&
+      parsed.pathname.toLowerCase().includes("/gantzi/")
+    );
   } catch {
     return false;
   }
@@ -1440,7 +1406,7 @@ type SourceAttachmentMeta = {
 };
 
 /**
- * Task / mission images go ONLY to S3 (never Cloudinary): stored as
+ * Task / mission images go to S3: stored as
  * "s3://<key>" in storage_url and served by the main app through
  * /api/files/ta/<id>. Any failing URL rejects the whole batch.
  */
@@ -1511,13 +1477,13 @@ async function importRowAttachments(
     );
     return { ok: true, opening, resolution };
   } catch (error) {
-    if (error instanceof CloudinaryConfigError || error instanceof S3ConfigError) throw error;
+    if (error instanceof S3ConfigError) throw error;
     const detail =
       error instanceof S3UploadError
         ? error.message
         : error instanceof Error
           ? error.message
-          : "Cloudinary upload failed";
+          : "S3 upload failed";
     const match = detail.match(/https?:\/\/\S+/i);
     return { ok: false, url: match?.[0] ?? "", detail };
   }
@@ -1923,11 +1889,6 @@ export async function importTasksAction(
       storage_url: row.storage_url as string,
     });
   }
-  for (const url of batchSourceUrls) {
-    if (!sourceAttachmentByUrl.has(url) && isOwnCloudinaryUrl(url)) {
-      sourceAttachmentByUrl.set(url, describeStoredUrl(url));
-    }
-  }
 
   // What existing tickets already have, so an unchanged row writes nothing.
   const existingTaskIds = [...existingByCallNumber.values()];
@@ -2101,11 +2062,6 @@ export async function importTasksAction(
       }
       const message =
         result.error instanceof Error ? result.error.message : String(result.error);
-      // A missing upload permission fails every image — stop instead of
-      // reporting the same problem on every row.
-      if (/missing permissions|actions=\["create"\]|missing upload permission/i.test(message)) {
-        return { error: dict.errors.cloudinaryPermissionDenied, created: 0, updated: 0 };
-      }
       failedSourceUrls.set(url, message);
     }
   }
@@ -3620,11 +3576,6 @@ export async function importMissionHistoryAction(
         }
         const message =
           result.error instanceof Error ? result.error.message : String(result.error);
-        // A missing upload permission fails every image — stop instead of
-        // importing every mission without its photos.
-        if (/missing permissions|actions=\["create"\]|missing upload permission/i.test(message)) {
-          return { error: dict.errors.cloudinaryPermissionDenied };
-        }
         // Any other image that can't be copied (deleted at the source, still
         // failing after retries…) is left out; the mission itself imports.
         console.warn("importMissionHistoryAction: skipping image", {
@@ -4645,7 +4596,7 @@ export async function importFileAttachmentsAction(
   let created = 0;
   let updated = 0;
 
-  // Documents go ONLY to S3 (never Cloudinary). A failed upload fails the
+  // Documents go to S3. A failed upload fails the
   // whole batch; the client then retries its rows one by one to find which
   // document's file is the problem.
   const uploadTargets = new Map<
@@ -4775,7 +4726,7 @@ export async function importFileAttachmentsAction(
 
       const copiedAttachments = [
         ...attachmentsToReuse.flatMap((attachment) => {
-          if (!attachment.reuse || isForeignCloudinaryUrl(attachment.reuse.storage_url)) {
+          if (!attachment.reuse || isVisittStorageUrl(attachment.reuse.storage_url)) {
             return [];
           }
           return [

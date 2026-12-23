@@ -9,13 +9,12 @@ import {
   fileNameFromUrl,
   mimeFromContentType,
   originalFormatCloudinaryUrl,
-} from "@/lib/cloudinary";
+} from "@/lib/file-meta";
 import { buildStorageKey } from "@/lib/storage-key";
 
 /**
- * Documents imported by the onboarding tool live ONLY in S3 (private bucket,
- * served by the main app through /api/files). Nothing is written to
- * Cloudinary and nothing is ever deleted from S3 here.
+ * Files imported by the onboarding tool live in S3 (private bucket, served by
+ * the main app through /api/files). Nothing is ever deleted from S3 here.
  */
 
 export class S3ConfigError extends Error {
