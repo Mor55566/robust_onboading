@@ -72,9 +72,9 @@ export function BuildingUploadStatusTable({
 }) {
   if (rows.length === 0) return null;
   return (
-    <div className="overflow-hidden rounded-lg border">
+    <div className="max-h-64 overflow-y-auto rounded-lg border">
       <table className="w-full text-xs">
-        <thead>
+        <thead className="sticky top-0">
           <tr className="bg-[var(--surface-muted)] text-[var(--text-muted)]">
             <th className="px-2 py-1 text-start font-medium">בניין</th>
             <th className="px-2 py-1 text-start font-medium">כמות</th>

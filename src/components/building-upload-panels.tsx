@@ -35,10 +35,6 @@ import {
   type BuildingImportRow,
 } from "@/lib/building-import";
 import {
-  formatGuardBlockError,
-  GUARD_NOT_READY_MESSAGE,
-} from "@/lib/complex-guard";
-import {
   buildAreasCsvTemplate,
   buildAreasExcelTemplate,
   parseAreasImportContent,
@@ -58,8 +54,6 @@ import {
 export function BuildingUploadPanels({ dict }: { dict: Dictionary }) {
   const {
     complexId,
-    checkBuildingNames,
-    guardDirectoryReady,
     refreshGuardDirectory,
     refreshUploadStatus,
   } = useComplexContext();
@@ -117,7 +111,6 @@ export function BuildingUploadPanels({ dict }: { dict: Dictionary }) {
       label: row.name,
       detail: row.address || undefined,
       action: isNew ? ("create" as const) : ("skip" as const),
-      warnings: isNew ? checkBuildingNames([row.name]) : undefined,
     }));
   }
 
@@ -156,7 +149,6 @@ export function BuildingUploadPanels({ dict }: { dict: Dictionary }) {
   ) {
     setMessage(null);
     if (!floorsBuildingId) return { error: dict.superAdmin.floorsUploadBuildingRequired };
-    if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
     reportProgress(10);
     const result = await importFloorsAction(complexId, rows, floorsBuildingId);
     if (result.error) return { error: result.error };
@@ -173,11 +165,6 @@ export function BuildingUploadPanels({ dict }: { dict: Dictionary }) {
   }
 
   async function previewAreaRows(rows: AreaImportRow[]) {
-    if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
-    if (!areasBuildingId) {
-      const issues = checkBuildingNames(rows.map((row) => row.building || row.location));
-      if (issues.length > 0) return { error: formatGuardBlockError(issues) };
-    }
     const result = await previewAreasForSuperAdminAction(
       complexId,
       rows,
@@ -194,11 +181,6 @@ export function BuildingUploadPanels({ dict }: { dict: Dictionary }) {
     reportProgress: (percent: number) => void,
   ) {
     setMessage(null);
-    if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
-    if (!areasBuildingId) {
-      const issues = checkBuildingNames(rows.map((row) => row.building || row.location));
-      if (issues.length > 0) return { error: formatGuardBlockError(issues) };
-    }
     reportProgress(10);
     const result = await importAreasForSuperAdminAction(
       complexId,
@@ -228,11 +210,6 @@ export function BuildingUploadPanels({ dict }: { dict: Dictionary }) {
   async function previewEquipmentRows(
     rows: EquipmentImportRow[],
   ): Promise<ImportPreviewRow[] | { error: string }> {
-    if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
-    if (!equipmentBuildingId) {
-      const issues = checkBuildingNames(rows.map((row) => row.building));
-      if (issues.length > 0) return { error: formatGuardBlockError(issues) };
-    }
     const result = await importEquipmentAction(
       equipmentBuildingId || null,
       equipmentRowsForImport(rows),
@@ -249,11 +226,6 @@ export function BuildingUploadPanels({ dict }: { dict: Dictionary }) {
     reportProgress: (percent: number) => void,
   ) {
     setMessage(null);
-    if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
-    if (!equipmentBuildingId) {
-      const issues = checkBuildingNames(rows.map((row) => row.building));
-      if (issues.length > 0) return { error: formatGuardBlockError(issues) };
-    }
     reportProgress(10);
     const result = await importEquipmentAction(
       equipmentBuildingId || null,
