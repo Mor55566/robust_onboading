@@ -1,13 +1,11 @@
 export const DOCUMENT_TAGS_EXPORT_SCRIPT = `(async () => {
   const root = document.querySelector('[data-test-id="document-tags"]');
   if (!root) return console.error('לא נמצא רכיב התגיות בעמוד');
-  const list = root.querySelector('.tags-list') || root;
-
   const isScrollable = el => {
     const s = getComputedStyle(el);
     return /(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight;
   };
-  let scroller = list;
+  let scroller = root.querySelector('[data-test-id="docment-tag-item"]')?.parentElement || root;
   while (scroller && scroller !== document.body && !isScrollable(scroller)) scroller = scroller.parentElement;
   if (!scroller || scroller === document.body) scroller = document.scrollingElement;
 
@@ -19,8 +17,8 @@ export const DOCUMENT_TAGS_EXPORT_SCRIPT = `(async () => {
   const tags = new Map();
   const collect = () => {
     root.querySelectorAll('[data-test-id="docment-tag-item"]').forEach(item => {
-      const name = item.querySelector('.grey-dark-text .me-1')?.textContent.trim();
-      const circle = item.querySelector('.tag-circle');
+      const name = item.querySelector('.text-muted-foreground .me-1')?.textContent.trim();
+      const circle = item.querySelector('span.rounded-full');
       if (!name || !circle) return;
       const color = circle.style.backgroundColor || getComputedStyle(circle).backgroundColor;
       if (!tags.has(name)) tags.set(name, { name, color: toHex(color) });
@@ -42,6 +40,7 @@ export const DOCUMENT_TAGS_EXPORT_SCRIPT = `(async () => {
   collect();
 
   const result = [...tags.values()];
+  if (!result.length) return console.error('לא נקראה אף תגית, ולכן לא ירד קובץ. ייתכן שמבנה העמוד ב-Visitt השתנה.');
   console.table(result);
 
   // יצירת CSV והורדה
