@@ -27,6 +27,8 @@ type ComplexContextValue = {
    */
   checkBuildingNames: (names: (string | null | undefined)[]) => string[];
   guardDirectoryReady: boolean;
+  /** Re-reads the building directory, e.g. after buildings were added. */
+  refreshGuardDirectory: () => Promise<void>;
   /**
    * Per-upload-type "does this complex already have at least one record of
    * this kind" flags, used to show done/not-done badges on upload cards and
@@ -113,6 +115,14 @@ export function ComplexProvider({
     void refreshUploadStatus();
   }, [refreshUploadStatus]);
 
+  async function refreshGuardDirectory() {
+    try {
+      setGuardDirectory(await getComplexGuardDirectoryAction());
+    } catch {
+      // Keep the previous directory.
+    }
+  }
+
   function setComplexId(id: string) {
     setComplexIdState(id);
     try {
@@ -148,6 +158,7 @@ export function ComplexProvider({
         complexes,
         checkBuildingNames,
         guardDirectoryReady: guardDirectory !== null,
+        refreshGuardDirectory,
         chains: initialChains,
         addComplex,
         selectedComplex,

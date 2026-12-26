@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { importEquipmentAction } from "@/app/actions/admin-shared";
 import {
   getBuildingsForComplexAction,
+  importBuildingsAction,
   type BuildingWithUploadCounts,
 } from "@/app/actions/buildings";
 import {
@@ -17,6 +18,7 @@ import {
   DataUploadModal,
   type ImportPreviewRow,
 } from "@/components/data-upload-modal";
+import { DevtoolsScriptGuideModal } from "@/components/devtools-script-guide-modal";
 import {
   BuildingUploadStatusTable,
   UploadCard,
@@ -24,6 +26,14 @@ import {
 } from "@/components/upload-card";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { t } from "@/i18n/t";
+import { BUILDING_EXPORT_SCRIPT } from "@/lib/building-export-script";
+import {
+  buildBuildingsCsvTemplate,
+  buildBuildingsExcelTemplate,
+  parseBuildingsImportContent,
+  planBuildingsImport,
+  type BuildingImportRow,
+} from "@/lib/building-import";
 import {
   formatGuardBlockError,
   GUARD_NOT_READY_MESSAGE,
@@ -46,8 +56,15 @@ import {
 } from "@/lib/data-import";
 
 export function BuildingUploadPanels({ dict }: { dict: Dictionary }) {
-  const { complexId, checkBuildingNames, guardDirectoryReady, refreshUploadStatus } =
-    useComplexContext();
+  const {
+    complexId,
+    checkBuildingNames,
+    guardDirectoryReady,
+    refreshGuardDirectory,
+    refreshUploadStatus,
+  } = useComplexContext();
+  const [buildingsUploadOpen, setBuildingsUploadOpen] = useState(false);
+  const [buildingsGuideOpen, setBuildingsGuideOpen] = useState(false);
   const [floorsUploadOpen, setFloorsUploadOpen] = useState(false);
   const [areasUploadOpen, setAreasUploadOpen] = useState(false);
   const [equipmentUploadOpen, setEquipmentUploadOpen] = useState(false);
@@ -89,6 +106,35 @@ export function BuildingUploadPanels({ dict }: { dict: Dictionary }) {
     if (!complexId) return;
     const result = await getBuildingsForComplexAction(complexId);
     setBuildings(result);
+  }
+
+  function previewBuildingRows(rows: BuildingImportRow[]): ImportPreviewRow[] {
+    return planBuildingsImport(
+      rows,
+      buildings.map((building) => building.name),
+    ).map(({ row, isNew }) => ({
+      key: `building-${row.rowNumber}`,
+      label: row.name,
+      detail: row.address || undefined,
+      action: isNew ? ("create" as const) : ("skip" as const),
+      warnings: isNew ? checkBuildingNames([row.name]) : undefined,
+    }));
+  }
+
+  async function handleBuildingsImport(rows: BuildingImportRow[]) {
+    setMessage(null);
+    const result = await importBuildingsAction(complexId, rows);
+    if (result.error) return { error: result.error };
+    setMessage({
+      type: "success",
+      text: t(dict.superAdmin.buildingsUploadSuccess, {
+        created: result.created ?? 0,
+        skipped: result.skipped ?? 0,
+      }),
+    });
+    void refreshGuardDirectory();
+    void refreshUploadStatus();
+    void refreshBuildings();
   }
 
   function previewFloorRows(rows: FloorImportRow[]): ImportPreviewRow[] {
@@ -235,15 +281,32 @@ export function BuildingUploadPanels({ dict }: { dict: Dictionary }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <h2 className="text-base font-semibold">{dict.admin.buildingsInComplex}</h2>
+            <button
+              type="button"
+              className="text-sm font-medium text-[var(--brand-strong)] hover:text-[var(--brand-hover)] hover:underline"
+              onClick={() => setBuildingsGuideOpen(true)}
+            >
+              {dict.superAdmin.buildingsImportGuideButton}
+            </button>
           </div>
-          <button
-            type="button"
-            className="btn btn-primary shrink-0"
-            disabled={!complexId}
-            onClick={() => setCreateBuildingOpen(true)}
-          >
-            {dict.admin.buildingAdd}
-          </button>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={!complexId}
+              onClick={() => setCreateBuildingOpen(true)}
+            >
+              {dict.admin.buildingAdd}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!complexId}
+              onClick={() => setBuildingsUploadOpen(true)}
+            >
+              {dict.admin.uploadData}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -428,8 +491,43 @@ export function BuildingUploadPanels({ dict }: { dict: Dictionary }) {
             type: "success",
             text: `${dict.admin.buildingCreated}: ${building.name}`,
           });
+          void refreshGuardDirectory();
           void refreshBuildings();
         }}
+      />
+      <DataUploadModal
+        open={buildingsUploadOpen}
+        dict={dict}
+        copy={{
+          title: dict.superAdmin.buildingsUploadTitle,
+          subtitle: dict.superAdmin.buildingsUploadSubtitle,
+          empty: dict.superAdmin.buildingsUploadEmpty,
+          invalid: dict.superAdmin.buildingsUploadInvalid,
+          invalidRow: dict.superAdmin.buildingsUploadInvalidRow,
+        }}
+        csvFilename="buildings-template.csv"
+        excelFilename="buildings-template.xls"
+        buildCsv={buildBuildingsCsvTemplate}
+        buildExcel={buildBuildingsExcelTemplate}
+        parse={parseBuildingsImportContent}
+        preview={previewBuildingRows}
+        onClose={() => setBuildingsUploadOpen(false)}
+        onImport={handleBuildingsImport}
+      />
+      <DevtoolsScriptGuideModal
+        open={buildingsGuideOpen}
+        dict={dict}
+        script={BUILDING_EXPORT_SCRIPT}
+        copy={{
+          title: dict.superAdmin.buildingsImportGuideTitle,
+          intro: dict.superAdmin.buildingsImportGuideIntro,
+          step1Title: dict.superAdmin.buildingsImportGuideStep1Title,
+          step1Body: dict.superAdmin.buildingsImportGuideStep1Body,
+          step4Title: dict.superAdmin.buildingsImportGuideStep4Title,
+          step4Body: dict.superAdmin.buildingsImportGuideStep4Body,
+          scriptNote: dict.superAdmin.buildingsImportGuideScriptNote,
+        }}
+        onClose={() => setBuildingsGuideOpen(false)}
       />
     </div>
   );
