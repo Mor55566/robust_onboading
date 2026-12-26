@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { getBuildingsForComplexAction } from "@/app/actions/buildings";
 import {
   deleteTicketsAction,
   getDeletableTicketsAction,
@@ -24,10 +25,7 @@ import { UploadCard, UploadMessage } from "@/components/upload-card";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { t } from "@/i18n/t";
 import {
-  formatGuardBlockError,
-  GUARD_NOT_READY_MESSAGE,
-} from "@/lib/complex-guard";
-import {
+  findUnknownBuildingNames,
   buildTasksCsvTemplate,
   buildTasksExcelTemplate,
   parseTasksImportContent,
@@ -53,7 +51,7 @@ import {
 } from "@/lib/scheduled-call-import";
 
 export function SuperAdminPanels({ dict }: { dict: Dictionary }) {
-  const { complexId, checkBuildingNames, guardDirectoryReady, uploadStatus, refreshUploadStatus } =
+  const { complexId, uploadStatus, refreshUploadStatus } =
     useComplexContext();
   const [uploadOpen, setUploadOpen] = useState(false);
   const [automationsUploadOpen, setAutomationsUploadOpen] = useState(false);
@@ -68,9 +66,16 @@ export function SuperAdminPanels({ dict }: { dict: Dictionary }) {
   async function previewRows(
     rows: TaskImportRow[],
   ): Promise<ImportPreviewRow[] | { error: string }> {
-    const result = await previewTaskImportAction(
-      complexId,
-      rows.map((row) => row.callNumber),
+    const [result, buildings] = await Promise.all([
+      previewTaskImportAction(
+        complexId,
+        rows.map((row) => row.callNumber),
+      ),
+      getBuildingsForComplexAction(complexId),
+    ]);
+    const unknownBuildings = findUnknownBuildingNames(
+      rows.map((row) => row.building),
+      buildings,
     );
     if (result.error || !result.existing) {
       return { error: result.error ?? dict.admin.uploadImportFailed };
@@ -90,6 +95,11 @@ export function SuperAdminPanels({ dict }: { dict: Dictionary }) {
         label: row.description.slice(0, 80) || `Row ${row.rowNumber}`,
         detail: bits.join(" · ") || undefined,
         action: isExisting ? ("update" as const) : ("create" as const),
+        warnings: unknownBuildings.has(row.building)
+          ? [
+              `הבניין "${row.building}" לא קיים במתחם. אם לא יזוהה לפי המיקום, הקריאה תיווצר בלי בניין.`,
+            ]
+          : undefined,
       };
     });
   }
@@ -99,9 +109,6 @@ export function SuperAdminPanels({ dict }: { dict: Dictionary }) {
     reportProgress: (percent: number, counts?: ImportProgressCounts) => void,
   ) {
     setMessage(null);
-    if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
-    const issues = checkBuildingNames(rows.map((row) => row.building));
-    if (issues.length > 0) return { error: formatGuardBlockError(issues) };
     reportProgress(0);
 
     const BATCH_SIZE = 40;

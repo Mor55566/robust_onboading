@@ -23,10 +23,6 @@ import { UploadCard, UploadMessage } from "@/components/upload-card";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { t } from "@/i18n/t";
 import {
-  formatGuardBlockError,
-  GUARD_NOT_READY_MESSAGE,
-} from "@/lib/complex-guard";
-import {
   buildMissionsCsvTemplate,
   buildMissionsExcelTemplate,
   MISSING_LOCATION_ORDER_PREFIX,
@@ -56,8 +52,6 @@ import {
 export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
   const {
     complexId,
-    checkBuildingNames,
-    guardDirectoryReady,
     uploadStatus,
     refreshUploadStatus,
   } = useComplexContext();
@@ -111,9 +105,6 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
     reportProgress: (percent: number, counts?: ImportProgressCounts) => void,
   ) {
     setMessage(null);
-    if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
-    const issues = checkBuildingNames(rows.flatMap((row) => row.buildings));
-    if (issues.length > 0) return { error: formatGuardBlockError(issues) };
     reportProgress(0);
 
     // Sent in sequential batches: hosts cap server-action bodies (Vercel
@@ -205,13 +196,6 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
     void refreshUploadStatus();
   }
 
-  // Titles aren't guarded: the same task title (e.g. a routine pump check)
-  // legitimately exists in many complexes, and the server only matches titles
-  // against the selected complex's scheduled missions anyway.
-  function checkMissionHistoryRows(rows: MissionHistoryImportRow[]): string[] {
-    return checkBuildingNames(rows.flatMap((row) => row.buildingsRaw));
-  }
-
   // Shared by the history and open-missions uploads: both are mission
   // occurrences imported through the same server actions.
   async function previewHistoryRows(
@@ -219,9 +203,6 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
     kind: "history" | "open" = "history",
     reportProgress?: (percent: number) => void,
   ): Promise<ImportPreviewRow[] | { error: string }> {
-    if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
-    const issues = checkMissionHistoryRows(rows);
-    if (issues.length > 0) return { error: formatGuardBlockError(issues) };
     // Checklist items are most of the payload (a year's export is ~15MB) and the
     // preview only needs their count — plus one item per location, which the
     // server uses to place rows that have no scheduled mission.
@@ -304,9 +285,6 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
     setResultMessage: typeof setHistoryMessage = setHistoryMessage,
   ) {
     setResultMessage(null);
-    if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
-    const issues = checkMissionHistoryRows(rows);
-    if (issues.length > 0) return { error: formatGuardBlockError(issues) };
     const total = rows.length;
     reportProgress(0, { done: 0, total });
 
@@ -362,7 +340,6 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
     reportProgress: (percent: number, counts?: ImportProgressCounts) => void,
   ) {
     setDescriptionsMessage(null);
-    if (!guardDirectoryReady) return { error: GUARD_NOT_READY_MESSAGE };
     const total = rows.length;
     reportProgress(0, { done: 0, total });
 

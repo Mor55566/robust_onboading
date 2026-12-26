@@ -759,6 +759,21 @@ export type ResolvedTaskImportMessage = {
   visibleToResident: boolean;
 };
 
+/** Building names in the rows that don't match any of the complex's buildings. */
+export function findUnknownBuildingNames(
+  names: string[],
+  buildings: TaskImportBuilding[],
+): Set<string> {
+  const buildingByName = new Map(
+    buildings.map((building) => [normalizeLookup(building.name), building]),
+  );
+  return new Set(
+    names.filter(
+      (name) => name.trim() && !resolveBuildingByName(name, buildings, buildingByName),
+    ),
+  );
+}
+
 export function resolveTaskImportRows(options: {
   rows: TaskImportRow[];
   buildings: TaskImportBuilding[];
