@@ -105,6 +105,8 @@ export const he: Dictionary = {
       "יובאו {created} קריאות חדשות, עודכנו {updated}",
     uploadSuccessUnchanged:
       "יובאו {created} קריאות חדשות, עודכנו {updated}, {unchanged} ללא שינוי (לא נכתבו מחדש)",
+    uploadUnknownBuilding:
+      'הבניין "{name}" לא קיים במתחם — הקריאה לא תעלה.',
     uploadPreviewExisting: "כבר קיימת בקומפלקס — תעודכן רק אם יש שינוי",
     uploadRowError: "שורה {row}: {message}",
     invalidCallNumber:

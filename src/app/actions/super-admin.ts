@@ -20,6 +20,7 @@ import {
 } from "@/lib/s3-documents";
 import {
   normalizeLookup,
+  findUnknownBuildingNames,
   resolveTaskImportRows,
   type ResolvedTaskImportMessage,
   type ResolvedTaskImportRow,
@@ -1803,8 +1804,23 @@ export async function importTasksAction(
     areasByBuilding.set(buildingId, list);
   }
 
+  // A row naming a building the complex doesn't have is not uploaded at all.
+  const unknownBuildings = findUnknownBuildingNames(
+    validRows.map((row) => row.building),
+    buildings.map((row) => ({ id: row.id as string, name: row.name as string })),
+  );
+  const uploadableRows = validRows.filter((row) => {
+    if (!unknownBuildings.has(row.building)) return true;
+    failures.push({
+      rowNumber: row.rowNumber,
+      callNumber: row.callNumber.trim(),
+      error: t(dict.superAdmin.uploadUnknownBuilding, { name: row.building }),
+    });
+    return false;
+  });
+
   const resolved = resolveTaskImportRows({
-    rows: validRows,
+    rows: uploadableRows,
     buildings: buildings.map((row) => ({
       id: row.id as string,
       name: row.name as string,

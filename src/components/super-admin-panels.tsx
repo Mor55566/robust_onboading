@@ -83,23 +83,28 @@ export function SuperAdminPanels({ dict }: { dict: Dictionary }) {
     const existing = new Set(result.existing);
     return rows.map((row) => {
       const isExisting = existing.has(row.callNumber.trim());
+      const unknownBuilding = unknownBuildings.has(row.building);
       const bits = [
         row.callNumber ? `#${row.callNumber}` : null,
         row.building || null,
         row.status,
         row.urgency,
-        isExisting ? dict.superAdmin.uploadPreviewExisting : null,
+        isExisting && !unknownBuilding
+          ? dict.superAdmin.uploadPreviewExisting
+          : null,
+        unknownBuilding
+          ? t(dict.superAdmin.uploadUnknownBuilding, { name: row.building })
+          : null,
       ].filter(Boolean);
       return {
         key: `task-${row.rowNumber}`,
         label: row.description.slice(0, 80) || `Row ${row.rowNumber}`,
         detail: bits.join(" · ") || undefined,
-        action: isExisting ? ("update" as const) : ("create" as const),
-        warnings: unknownBuildings.has(row.building)
-          ? [
-              `הבניין "${row.building}" לא קיים במתחם. אם לא יזוהה לפי המיקום, הקריאה תיווצר בלי בניין.`,
-            ]
-          : undefined,
+        action: unknownBuilding
+          ? ("error" as const)
+          : isExisting
+            ? ("update" as const)
+            : ("create" as const),
       };
     });
   }

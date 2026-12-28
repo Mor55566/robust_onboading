@@ -105,6 +105,8 @@ export const ru: Dictionary = {
       "Импортировано новых заявок: {created}, обновлено: {updated}",
     uploadSuccessUnchanged:
       "Импортировано новых заявок: {created}, обновлено: {updated}, без изменений: {unchanged}",
+    uploadUnknownBuilding:
+      'Здания «{name}» нет в комплексе — заявка не будет загружена.',
     uploadPreviewExisting: "Уже есть в комплексе — обновится только при изменениях",
     uploadRowError: "Строка {row}: {message}",
     invalidCallNumber:

@@ -103,6 +103,8 @@ export const en = {
       "Imported {created} new tasks, updated {updated}",
     uploadSuccessUnchanged:
       "Imported {created} new tasks, updated {updated}, {unchanged} unchanged (not rewritten)",
+    uploadUnknownBuilding:
+      'The building "{name}" doesn’t exist in this complex — the call will not be uploaded.',
     uploadPreviewExisting: "Already in this complex — updated only if something changed",
     uploadRowError: "Row {row}: {message}",
     invalidCallNumber:
