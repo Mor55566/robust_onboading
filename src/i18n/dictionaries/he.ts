@@ -1537,6 +1537,7 @@ export const he: Dictionary = {
     equipmentUploadPreviewBuilding: "{building} · {detail}",
     equipmentUploadPreviewNewType: "סוג ציוד חדש",
     equipmentUploadPreviewChangeName: "שם: {from} → {to}",
+    equipmentUploadPreviewNoLocation: "יועלה בלי מיקום — {reason}",
     equipmentNeedsNameAndLocation: "יש להזין שם ולבחור מיקום כדי לשמור.",
     areaAdd: "אזור חדש",
     areaAll: "כל האזורים",

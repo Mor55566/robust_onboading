@@ -1545,6 +1545,7 @@ export const ru: Dictionary = {
     equipmentUploadPreviewBuilding: "{building} · {detail}",
     equipmentUploadPreviewNewType: "Новый тип оборудования",
     equipmentUploadPreviewChangeName: "название: {from} → {to}",
+    equipmentUploadPreviewNoLocation: "Будет загружено без местоположения — {reason}",
     equipmentNeedsNameAndLocation: "Введите название и выберите местоположение для сохранения.",
     areaAdd: "Новая зона",
     areaAll: "Все зоны",

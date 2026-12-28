@@ -744,6 +744,8 @@ export async function importEquipmentAction(
     warrantyExpirationDate: string | null;
     previousName?: string;
     nameOnly?: boolean;
+    /** Why the location didn't resolve; the row uploads anyway, unplaced. */
+    locationWarning?: string;
   };
 
   const planned: PlannedOp[] = [];
@@ -821,16 +823,15 @@ export async function importEquipmentAction(
       row.buildingName,
       row.name,
     );
-    if (!location.ok) {
-      rowIssues.push({
-        rowNumber: row.rowNumber,
-        message: formatLocationError(location.message),
-      });
-      continue;
-    }
-
-    const floorId = location.floorId;
-    const areaId = location.areaId;
+    // An unresolved location doesn't block the row: it is uploaded without one
+    // and the preview says so.
+    const locationWarning = location.ok
+      ? undefined
+      : t(dict.admin.equipmentUploadPreviewNoLocation, {
+          reason: formatLocationError(location.message),
+        });
+    let floorId = location.ok ? location.floorId : null;
+    let areaId = location.ok ? location.areaId : null;
 
     const existing =
       existingByExternalId ??
@@ -845,6 +846,11 @@ export async function importEquipmentAction(
 
     if (existing) {
       claimedIds.add(existing.id);
+      // Don't wipe a placement the equipment already has.
+      if (!location.ok) {
+        floorId = existing.floor_id;
+        areaId = existing.area_id;
+      }
       planned.push({
         action: "update",
         id: existing.id,
@@ -853,6 +859,8 @@ export async function importEquipmentAction(
         name: row.name,
         floorId,
         areaId,
+        locationWarning:
+          floorId || areaId ? undefined : locationWarning,
         buildingId: row.buildingId,
         buildingName: row.buildingName,
         description: row.description,
@@ -891,6 +899,8 @@ export async function importEquipmentAction(
         name: row.name,
         floorId,
         areaId,
+        locationWarning:
+          floorId || areaId ? undefined : locationWarning,
         buildingId: row.buildingId,
         buildingName: row.buildingName,
         description: row.description,
@@ -935,6 +945,7 @@ export async function importEquipmentAction(
     label: string;
     detail: string;
     action: "create" | "update" | "skip" | "error";
+    warnings?: string[];
   }> = [
     ...[...usedNewTypeKeys].map((key) => ({
       key: `equipment-type-${key}`,
@@ -942,7 +953,10 @@ export async function importEquipmentAction(
       detail: dict.admin.equipmentUploadPreviewNewType,
       action: "create" as const,
     })),
-    ...planned.map((item, index) => ({
+    // Unplaced rows first, so they aren't buried in a long list.
+    ...[...planned].sort(
+      (a, b) => Number(!!b.locationWarning) - Number(!!a.locationWarning),
+    ).map((item, index) => ({
       key: `equipment-${item.id}-${index}`,
       label: item.name,
       detail:
@@ -953,6 +967,7 @@ export async function importEquipmentAction(
             })
           : [item.buildingName, item.areaName].filter(Boolean).join(" · "),
       action: item.action as "create" | "update" | "skip",
+      warnings: item.locationWarning ? [item.locationWarning] : undefined,
     })),
     // Rows that failed to resolve (unknown building, missing floor/area, ...)
     // — will NOT be uploaded. Always shown to the user, never silently dropped.

@@ -1542,6 +1542,7 @@ export const en = {
     equipmentUploadPreviewBuilding: "{building} · {detail}",
     equipmentUploadPreviewNewType: "New equipment type",
     equipmentUploadPreviewChangeName: "name: {from} → {to}",
+    equipmentUploadPreviewNoLocation: "Will be uploaded without a location — {reason}",
     equipmentNeedsNameAndLocation: "Enter a name and select a location to save.",
     areaAdd: "New area",
     areaAll: "All areas",
