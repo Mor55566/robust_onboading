@@ -58,6 +58,22 @@ describe("automation CSV import", () => {
     assert.deepEqual(parsed.rows[0]?.subcategoryNames, ["חשמל", "תאורה"]);
   });
 
+  it("reads the path as category → subcategory when all buildings are selected", () => {
+    const csv = [
+      "index,trigger_type,buildings,categories,action_type,users,rule_preview,action_preview,needs_review",
+      "4,נפתחת קריאה,כל בניין,,משתמשים משוייכים,יובל קורן,בקשות>כללי | כרטיסים ואישורי כניסה,יובל קורן,no",
+      "5,נפתחת קריאה,כל בניין,בקשות,משתמשים משוייכים,יובל קורן,בקשות>כללי,יובל קורן,no",
+    ].join("\n");
+    const parsed = parseAutomationsImportContent(csv, "automations.csv");
+    assert.ok(!("error" in parsed), JSON.stringify(parsed));
+    for (const row of parsed.rows) {
+      assert.deepEqual(row.buildingNames, []);
+      assert.deepEqual(row.categoryNames, ["בקשות"]);
+    }
+    assert.deepEqual(parsed.rows[0]?.subcategoryNames, ["כללי", "כרטיסים ואישורי כניסה"]);
+    assert.deepEqual(parsed.rows[1]?.subcategoryNames, ["כללי"]);
+  });
+
   it("drops the category filter when 'אין קטגוריה' is selected", () => {
     const csv = [
       "index,trigger_type,buildings,categories,action_type,users,rule_preview,action_preview,needs_review",

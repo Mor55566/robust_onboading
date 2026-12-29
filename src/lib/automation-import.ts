@@ -189,7 +189,10 @@ export function parseAutomationsImportContent(
     }
 
     const rulePreview = get("rule_preview");
-    const hierarchy = rulePreview.split(">").map(stripCount);
+    const previewParts = rulePreview.split(">").map(stripCount);
+    // The exporter leaves "כל בניין" out of the path, so there it starts at the category.
+    const allBuildings = get("buildings") !== "" && isAll(get("buildings"));
+    const hierarchy = allBuildings && previewParts.length >= 2 ? ["", ...previewParts] : previewParts;
     const modalBuildings = isAll(get("buildings")) ? [] : splitPipe(get("buildings"));
     const modalCategories = isAll(get("categories")) ? [] : splitPipe(get("categories"));
     const buildingNames = unique([
