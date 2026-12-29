@@ -6,7 +6,7 @@ import { getUploadStatusAction } from "@/app/actions/upload-status";
 import { findCrossComplexIssues } from "@/lib/complex-guard";
 import { emptyUploadStatus, type UploadStatus } from "@/lib/upload-status-keys";
 
-export type ComplexOption = { id: string; name: string };
+export type ComplexOption = { id: string; name: string; underConstruction?: boolean };
 export type ChainOption = { id: string; name: string };
 
 type ComplexContextValue = {
@@ -91,8 +91,9 @@ export function ComplexProvider({
   useEffect(() => {
     if (!hydrated) return;
     // Drop a persisted selection that no longer refers to a real complex
-    // (e.g. it was deleted, or this is a different environment's data).
-    if (complexId && !complexes.some((complex) => complex.id === complexId)) {
+    // (e.g. it was deleted, or this is a different environment's data), or to
+    // one still under construction, which the header selector doesn't offer.
+    if (complexId && !complexes.some((complex) => complex.id === complexId && !complex.underConstruction)) {
       setComplexIdState("");
     }
   }, [hydrated, complexId, complexes]);

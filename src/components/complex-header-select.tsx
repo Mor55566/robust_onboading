@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ComplexCombobox } from "@/components/complex-combobox";
 import { useComplexContext } from "@/components/complex-context";
 import { CreateComplexModal } from "@/components/create-complex-modal";
 
@@ -14,21 +15,11 @@ export function ComplexHeaderSelect() {
       <span className="hidden shrink-0 text-xs font-medium text-[var(--text-muted)] sm:inline">
         מתחם פעיל:
       </span>
-      <select
-        aria-label="מתחם פעיל"
+      <ComplexCombobox
         value={complexId}
-        onChange={(event) => setComplexId(event.target.value)}
-        className="min-w-0 max-w-[14rem] flex-1 !py-1.5 text-sm sm:flex-initial"
-      >
-        <option value="" disabled>
-          בחרו מתחם…
-        </option>
-        {complexes.map((complex) => (
-          <option key={complex.id} value={complex.id}>
-            {complex.name}
-          </option>
-        ))}
-      </select>
+        options={complexes.filter((complex) => !complex.underConstruction)}
+        onChange={setComplexId}
+      />
       <button
         type="button"
         className="btn btn-secondary shrink-0 !px-2.5 !py-1.5 text-xs"

@@ -578,18 +578,6 @@ function DeleteTicketsModal({
     };
   }, [open, complexId, dict.superAdmin.deleteTicketsFailed]);
 
-  useEffect(() => {
-    if (!open) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !deleting) {
-        if (confirming) setConfirming(false);
-        else onClose();
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, deleting, confirming, onClose]);
-
   if (!open || typeof document === "undefined") return null;
 
   const allSelected =
@@ -629,12 +617,7 @@ function DeleteTicketsModal({
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center p-0 sm:items-center sm:p-6">
-      <button
-        type="button"
-        aria-label={dict.common.close}
-        className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
-        onClick={deleting ? undefined : onClose}
-      />
+      <div aria-hidden="true" className="absolute inset-0 bg-black/45 backdrop-blur-[2px]" />
       <div
         role="dialog"
         aria-modal="true"

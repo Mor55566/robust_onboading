@@ -137,21 +137,13 @@ export function DataUploadModal<T>({
   useEffect(() => {
     if (!open) return;
 
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      if (showErrorRows) setShowErrorRows(false);
-      else onClose();
-    }
-
-    document.addEventListener("keydown", onKeyDown);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
     return () => {
-      document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
     };
-  }, [open, onClose, showErrorRows]);
+  }, [open]);
 
   const lastPreviewKeyRef = useRef(previewKey);
   useEffect(() => {
@@ -374,12 +366,7 @@ export function DataUploadModal<T>({
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center p-0 sm:items-center sm:p-6">
-      <button
-        type="button"
-        aria-label={dict.common.close}
-        className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
-        onClick={onClose}
-      />
+      <div aria-hidden="true" className="absolute inset-0 bg-black/45 backdrop-blur-[2px]" />
       <div
         role="dialog"
         aria-modal="true"
@@ -665,12 +652,7 @@ export function DataUploadModal<T>({
       </div>
       {showErrorRows ? (
         <div className="absolute inset-0 z-20 flex items-end justify-center sm:items-center sm:p-6">
-          <button
-            type="button"
-            aria-label={dict.common.close}
-            className="absolute inset-0 bg-black/30"
-            onClick={() => setShowErrorRows(false)}
-          />
+          <div aria-hidden="true" className="absolute inset-0 bg-black/30" />
           <div
             role="dialog"
             aria-modal="true"

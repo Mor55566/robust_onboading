@@ -181,18 +181,22 @@ export function ComplexesChainsBoard({
       {target && typeof document !== "undefined"
         ? createPortal(
             <div className="fixed inset-0 z-[70] flex items-end justify-center p-0 sm:items-center sm:p-6">
-              <button
-                type="button"
-                aria-label={copy.cancel}
-                className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
-                onClick={closeModal}
-              />
+              <div aria-hidden="true" className="absolute inset-0 bg-black/45 backdrop-blur-[2px]" />
               <div
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="move-complex-title"
                 className="surface-card relative z-10 w-full max-w-md space-y-4 rounded-t-2xl p-5 pb-[env(safe-area-inset-bottom)] shadow-xl sm:rounded-2xl sm:p-6"
               >
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  disabled={pending}
+                  aria-label={copy.cancel}
+                  className="absolute end-3 top-3 flex size-9 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)] disabled:opacity-50"
+                >
+                  <span aria-hidden="true" className="text-xl leading-none">×</span>
+                </button>
                 <h2 id="move-complex-title" className="text-lg font-semibold">
                   {copy.modalTitle}
                 </h2>
