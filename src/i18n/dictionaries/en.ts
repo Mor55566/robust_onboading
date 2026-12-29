@@ -430,6 +430,7 @@ export const en = {
     residentsUploadInvalidRow:
       "Some rows are missing מזהה or שם, or contain a duplicate resident ID.",
     residentsUploadSuccess: "Imported residents: {create} new · {update} updates",
+    residentsUploadWithoutBuilding: "{count} tenants were imported without a building, because it wasn't found: {names}",
     residentsUploadFailed: "Could not import residents",
     residentUsersUploadTitle: "Upload tenant users",
     residentUsersUploadSubtitle: "Upload the tenant contacts file (tenant-users.csv). Each contact is linked to a tenant by tenant name. Users are created silently — no message or notification is sent to them.",

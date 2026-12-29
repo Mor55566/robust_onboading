@@ -428,6 +428,7 @@ export const he: Dictionary = {
     residentsUploadInvalidRow:
       "בחלק מהשורות חסרים מזהה או שם, או שיש מזהה דייר כפול.",
     residentsUploadSuccess: "יובאו דיירים: {create} חדשים · {update} עדכונים",
+    residentsUploadWithoutBuilding: "{count} דיירים הועלו בלי בניין, כי הבניין לא נמצא: {names}",
     residentsUploadFailed: "לא ניתן לייבא דיירים",
     residentUsersUploadTitle: "העלאת משתמשי דיירים",
     residentUsersUploadSubtitle: "העלו את קובץ אנשי הקשר של הדיירים (tenant-users.csv). כל איש קשר ישויך לדייר לפי שם הדייר. המשתמשים נוצרים בשקט — לא נשלחת אליהם שום הודעה או התראה.",

@@ -433,6 +433,7 @@ export const ru: Dictionary = {
     residentsUploadInvalidRow:
       "В некоторых строках отсутствуют מזהה или שם, либо ID жильца дублируется.",
     residentsUploadSuccess: "Импортировано жильцов: {create} новых · {update} обновлений",
+    residentsUploadWithoutBuilding: "Жильцы без здания (здание не найдено): {count}. Значения: {names}",
     residentsUploadFailed: "Не удалось импортировать жильцов",
     residentUsersUploadTitle: "Загрузка пользователей жильцов",
     residentUsersUploadSubtitle: "Загрузите файл контактов жильцов (tenant-users.csv). Каждый контакт привязывается к жильцу по имени жильца. Пользователи создаются без уведомлений — им не отправляется никаких сообщений.",

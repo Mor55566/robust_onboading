@@ -974,23 +974,23 @@ export async function importResidentsAction(
       return { error: dict.superAdmin.residentsUploadInvalidRow };
     }
     incomingExternalIds.add(normalizedExternalId);
-    if (row.building.trim()) {
-      const matches = byName.get(row.building.trim().toLocaleLowerCase()) ?? [];
-      if (matches.length !== 1) {
-        return {
-          error: t(dict.superAdmin.buildingNotFound, { name: row.building }),
-        };
-      }
-    }
   }
 
   let created = 0;
   let updated = 0;
+  // A building that doesn't match exactly one in the complex doesn't block the
+  // tenant: it is imported without it, and reported in the success message.
+  const unmatchedBuildings = new Set<string>();
+  let withoutBuilding = 0;
   const queries = [];
   for (const row of rows) {
-    const buildingId = row.building.trim()
-      ? byName.get(row.building.trim().toLocaleLowerCase())![0]!
-      : null;
+    const building = row.building.trim();
+    const matches = byName.get(building.toLocaleLowerCase()) ?? [];
+    const buildingId = matches.length === 1 ? matches[0]! : null;
+    if (building && !buildingId) {
+      unmatchedBuildings.add(building);
+      withoutBuilding += 1;
+    }
     const externalId = row.externalId.trim();
     const displayName = row.name.trim();
     const billingAddress = row.billingAddress?.trim() || null;
@@ -1054,11 +1054,17 @@ export async function importResidentsAction(
 
   revalidatePath("/profile");
   revalidatePath("/residents");
+  const success = t(dict.superAdmin.residentsUploadSuccess, {
+    create: created,
+    update: updated,
+  });
   return {
-    success: t(dict.superAdmin.residentsUploadSuccess, {
-      create: created,
-      update: updated,
-    }),
+    success: withoutBuilding
+      ? `${success} ${t(dict.superAdmin.residentsUploadWithoutBuilding, {
+          count: withoutBuilding,
+          names: [...unmatchedBuildings].join(" | "),
+        })}`
+      : success,
     created,
     updated,
   };
