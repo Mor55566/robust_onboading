@@ -3,15 +3,31 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ComplexOption } from "@/components/complex-context";
 
+/** Ignores punctuation and spaces, so "סי בי אר אי" finds "סי.בי.אר.אי" and בעמ finds בע"מ. */
+function searchKey(value: string) {
+  return value.toLocaleLowerCase().replace(/[\s."'׳״()_-]+/g, "");
+}
+
 /** Searchable replacement for a native <select> of complexes. */
 export function ComplexCombobox({
   value,
   options,
   onChange,
+  label = "מתחם פעיל",
+  placeholder = "בחרו מתחם…",
+  searchPlaceholder = "חיפוש מתחם…",
+  emptyText = "לא נמצאו מתחמים",
+  className = "min-w-0 flex-1 sm:w-72 sm:flex-initial",
 }: {
   value: string;
   options: ComplexOption[];
   onChange: (id: string) => void;
+  label?: string;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  emptyText?: string;
+  /** Sizing of the whole control. */
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -22,9 +38,9 @@ export function ComplexCombobox({
   const listId = useId();
 
   const selected = options.find((option) => option.id === value);
-  const needle = search.trim().toLocaleLowerCase();
+  const needle = searchKey(search);
   const matches = needle
-    ? options.filter((option) => option.name.toLocaleLowerCase().includes(needle))
+    ? options.filter((option) => searchKey(option.name).includes(needle))
     : options;
 
   useEffect(() => {
@@ -75,18 +91,18 @@ export function ComplexCombobox({
   }
 
   return (
-    <div ref={rootRef} className="relative min-w-0 flex-1 sm:w-72 sm:flex-initial">
+    <div ref={rootRef} className={`relative ${className}`}>
       <button
         ref={triggerRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label="מתחם פעיל"
+        aria-label={label}
         onClick={() => (open ? setOpen(false) : show())}
         className="flex w-full items-center justify-between gap-2 rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-sm transition-colors hover:bg-[var(--surface-muted)]"
       >
         <span className={`truncate ${selected ? "font-semibold" : "text-[var(--text-muted)]"}`}>
-          {selected?.name ?? "בחרו מתחם…"}
+          {selected?.name ?? placeholder}
         </span>
         <svg
           aria-hidden="true"
@@ -110,8 +126,8 @@ export function ComplexCombobox({
               aria-expanded="true"
               aria-controls={listId}
               aria-activedescendant={matches[active] ? `${listId}-${matches[active].id}` : undefined}
-              aria-label="חיפוש מתחם"
-              placeholder="חיפוש מתחם…"
+              aria-label={searchPlaceholder}
+              placeholder={searchPlaceholder}
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
@@ -139,7 +155,7 @@ export function ComplexCombobox({
             ))}
           </ul>
           {matches.length === 0 ? (
-            <p className="px-4 pb-3 pt-1 text-sm text-[var(--text-muted)]">לא נמצאו מתחמים</p>
+            <p className="px-4 pb-3 pt-1 text-sm text-[var(--text-muted)]">{emptyText}</p>
           ) : null}
         </div>
       ) : null}

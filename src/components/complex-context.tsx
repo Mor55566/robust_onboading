@@ -6,7 +6,7 @@ import { getUploadStatusAction } from "@/app/actions/upload-status";
 import { findCrossComplexIssues } from "@/lib/complex-guard";
 import { emptyUploadStatus, type UploadStatus } from "@/lib/upload-status-keys";
 
-export type ComplexOption = { id: string; name: string; underConstruction?: boolean };
+export type ComplexOption = { id: string; name: string; underConstruction?: boolean; chainId?: string | null };
 export type ChainOption = { id: string; name: string };
 
 type ComplexContextValue = {

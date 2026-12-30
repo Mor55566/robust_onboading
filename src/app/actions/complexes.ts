@@ -23,7 +23,7 @@ import { getDictionary } from "@/i18n/get-dictionary";
 
 export type CreateComplexState = {
   error?: string;
-  complex?: { id: string; name: string };
+  complex?: { id: string; name: string; chainId?: string | null };
   building?: { id: string; name: string };
   seededCategories?: number;
   seededForms?: number;
@@ -193,7 +193,7 @@ export async function createComplexAction(
   }
 
   return {
-    complex: { id: complexId, name: complexName },
+    complex: { id: complexId, name: complexName, chainId },
     building,
     seededCategories,
     seededForms,

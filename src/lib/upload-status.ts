@@ -87,7 +87,12 @@ export async function getUploadStatus(complexId: string): Promise<UploadStatus> 
           SELECT 1 FROM tasks t
           JOIN buildings b ON b.id = t.building_id
           WHERE b.complex_id = ${complexId} AND t.type = 'template-call' AND t.is_hidden = false
-        ) AS scheduled_calls
+        ) AS scheduled_calls,
+        -- to_jsonb: no error before db/complexes_add_company_name.sql is applied.
+        EXISTS (
+          SELECT 1 FROM complexes c
+          WHERE c.id = ${complexId} AND to_jsonb(c) ->> 'company_name' IS NOT NULL
+        ) AS supplier_company
     `,
     residentSql`
       SELECT EXISTS (
@@ -132,5 +137,6 @@ export async function getUploadStatus(complexId: string): Promise<UploadStatus> 
     tasks: Boolean(main?.tasks),
     automations: Boolean(main?.automations),
     scheduledCalls: Boolean(main?.scheduled_calls),
+    supplierCompany: Boolean(main?.supplier_company),
   };
 }

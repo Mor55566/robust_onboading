@@ -5,6 +5,7 @@ import { ComplexHeaderSelect } from "@/components/complex-header-select";
 import { CopyComplexUuidButton } from "@/components/copy-complex-uuid-button";
 import { LogoutButton } from "@/components/logout-button";
 import { NavUploadStatusDot } from "@/components/nav-upload-status-dot";
+import { SuppliersNavLink } from "@/components/suppliers-nav-link";
 
 export type OnboardingSection =
   | "super-admin"
@@ -12,7 +13,8 @@ export type OnboardingSection =
   | "scheduled-missions"
   | "documents"
   | "residents"
-  | "users";
+  | "users"
+  | "suppliers";
 
 /** Admin pages: not onboarding steps, so they get their own nav group and look. */
 export type AdminSection = "user-access" | "property-settings" | "complexes";
@@ -108,6 +110,14 @@ export function DashboardShell({
                 <NavUploadStatusDot section={item.key} />
               </Link>
             ))}
+            <SuppliersNavLink
+              label={dict.suppliersTab.title}
+              className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                active === "suppliers"
+                  ? "bg-[var(--brand-soft)] text-[var(--brand-strong)]"
+                  : "text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]"
+              }`}
+            />
           </div>
 
           <div className="mt-auto space-y-1 rounded-xl border border-[var(--admin-soft)] bg-[var(--admin-soft)]/60 p-2">
@@ -167,6 +177,14 @@ export function DashboardShell({
               <NavUploadStatusDot section={item.key} />
             </Link>
           ))}
+          <SuppliersNavLink
+            label={dict.suppliersTab.title}
+            className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium ${
+              active === "suppliers"
+                ? "bg-[var(--brand-soft)] text-[var(--brand-strong)]"
+                : "text-[var(--text-muted)]"
+            }`}
+          />
           <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-[var(--border)]" />
           {adminItems.map((item) => (
             <Link

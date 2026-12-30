@@ -14,7 +14,7 @@ export default async function DashboardLayout({
   await requireSuperAdmin();
 
   const [complexRows, chainRows] = await Promise.all([
-    sql`SELECT id, name, under_construction FROM complexes ORDER BY name ASC`,
+    sql`SELECT id, name, under_construction, chain_id FROM complexes ORDER BY name ASC`,
     sql`SELECT id, name FROM chains ORDER BY name ASC`,
   ]);
 
@@ -24,6 +24,7 @@ export default async function DashboardLayout({
         id: row.id as string,
         name: row.name as string,
         underConstruction: row.under_construction === true,
+        chainId: row.chain_id as string | null,
       }))}
       initialChains={chainRows.map((row) => ({
         id: row.id as string,
