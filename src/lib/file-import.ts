@@ -468,6 +468,33 @@ export function splitTagNames(value: string): string[] {
   return names;
 }
 
+/** Tags the rows name that the complex doesn't have yet, one per name. */
+export function planMissingFileTags(options: {
+  rows: { tag: string }[];
+  complexId: string;
+  existing: ExistingFileTag[];
+}): ExistingFileTag[] {
+  const known = new Set(
+    options.existing
+      .filter((tag) => tag.complex_id === options.complexId)
+      .map((tag) => normalizeLookup(tag.name)),
+  );
+  const missing: ExistingFileTag[] = [];
+  for (const row of options.rows) {
+    for (const name of splitTagNames(row.tag)) {
+      if (known.has(normalizeLookup(name))) continue;
+      known.add(normalizeLookup(name));
+      missing.push({
+        id: crypto.randomUUID(),
+        complex_id: options.complexId,
+        name,
+        color: DEFAULT_TAG_COLOR,
+      });
+    }
+  }
+  return missing;
+}
+
 function fileSeriesExternalKey(complexId: string, externalId: string) {
   return `${complexId}:${externalId}`;
 }

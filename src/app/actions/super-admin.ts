@@ -37,6 +37,7 @@ import {
   type CategoryImportPlanItem,
   type CategoryImportRow,
 } from "@/lib/category-import";
+import { planTaskCategories } from "@/lib/task-category-tree";
 import {
   applyNextRunToSchedule,
   expandMissionRowsFromTransport,
@@ -59,6 +60,7 @@ import {
   cloudinaryPublicIdFromSource,
   isCloudinaryStorageUrl,
   planFileTagsImport,
+  planMissingFileTags,
   resolveFileAttachmentImportRows,
   resolveFileImportRows,
   type FileAttachmentImportDocument,
@@ -1733,7 +1735,7 @@ export async function importTasksAction(
       INNER JOIN user_complex_permissions ucp ON ucp.user_id = u.id
       WHERE ucp.complex_id = ${scopedComplexId}
     `,
-    sql`SELECT id, name FROM task_categories WHERE complex_id = ${scopedComplexId}`,
+    sql`SELECT id, name, parent_category_id FROM task_categories WHERE complex_id = ${scopedComplexId}`,
     callNumbers.length > 0
       ? sql`
           SELECT id, call_number
@@ -1862,32 +1864,42 @@ export async function importTasksAction(
     };
   }
 
-  const categoryIdByName = new Map(
-    categories.map((row) => [
-      (row.name as string).trim().toLowerCase(),
-      row.id as string,
-    ]),
-  );
+  const categoryPlan = planTaskCategories({
+    rows: uploadableRows,
+    existing: categories.map((row) => ({
+      id: row.id as string,
+      name: row.name as string,
+      parentId: (row.parent_category_id as string | null) ?? null,
+    })),
+    newId: () => crypto.randomUUID(),
+  });
+  // A planned id that lost a race / hit a unique constraint -> the stored one.
+  const storedCategoryIds = new Map<string, string>();
+  const storedCategoryId = (id: string) => storedCategoryIds.get(id) ?? id;
 
-  for (const name of resolved.categoryNamesToCreate) {
-    const id = crypto.randomUUID();
+  for (const category of categoryPlan.create) {
+    const parentId = category.parentId ? storedCategoryId(category.parentId) : null;
     try {
       await sql`
-        INSERT INTO task_categories (id, name, complex_id)
-        VALUES (${id}, ${name}, ${scopedComplexId})
+        INSERT INTO task_categories (id, name, complex_id, parent_category_id)
+        VALUES (${category.id}, ${category.name}, ${scopedComplexId}, ${parentId})
       `;
-      categoryIdByName.set(name.trim().toLowerCase(), id);
-    } catch {
-      // Race / unique constraint — re-read.
+    } catch (error) {
       const existing = await sql`
         SELECT id FROM task_categories
-        WHERE name = ${name} AND complex_id = ${scopedComplexId}
+        WHERE name = ${category.name} AND complex_id = ${scopedComplexId}
         LIMIT 1
       `;
-      if (existing[0]?.id) {
-        categoryIdByName.set(name.trim().toLowerCase(), existing[0].id as string);
-      }
+      if (!existing[0]?.id) throw error;
+      storedCategoryIds.set(category.id, existing[0].id as string);
     }
+  }
+  for (const move of categoryPlan.reparent) {
+    await sql`
+      UPDATE task_categories
+      SET parent_category_id = ${storedCategoryId(move.parentId)}
+      WHERE id = ${move.id} AND complex_id = ${scopedComplexId}
+    `;
   }
 
   const existingByCallNumber = new Map<string, string>();
@@ -2203,9 +2215,8 @@ export async function importTasksAction(
       ? (existingByCallNumber.get(row.callNumber.trim()) ?? null)
       : null;
 
-    const categoryId = row.categoryName
-      ? (categoryIdByName.get(row.categoryName.trim().toLowerCase()) ?? null)
-      : null;
+    const plannedCategoryId = categoryPlan.categoryIdByRow.get(row.rowNumber);
+    const categoryId = plannedCategoryId ? storedCategoryId(plannedCategoryId) : null;
 
     const taskId = existingTaskId ?? crypto.randomUUID();
     let otherChanges = false;
@@ -4130,6 +4141,7 @@ async function resolveFilesImport(
   | {
       items: Extract<ReturnType<typeof resolveFileImportRows>, { ok: true }>["items"];
       failures: { rowNumber: number; label: string; error: string }[];
+      newTags: ReturnType<typeof planMissingFileTags>;
     }
 > {
   let complexes, existing, tags, residents;
@@ -4148,6 +4160,18 @@ async function resolveFilesImport(
     return { error: describeImportFailure(error, dict, dict.superAdmin.filesUploadFailed) };
   }
 
+  const existingTags = tags.map((row) => ({
+    id: row.id as string,
+    complex_id: row.complex_id as string,
+    name: row.name as string,
+  }));
+  // Created on import; the preview only resolves against them.
+  const newTags = planMissingFileTags({
+    rows,
+    complexId: scopedComplexId,
+    existing: existingTags,
+  });
+
   const resolved = resolveSkippingFailedRows(rows, (remaining) => resolveFileImportRows({
     rows: remaining,
     complexId: scopedComplexId,
@@ -4161,11 +4185,7 @@ async function resolveFilesImport(
       external_id: (row.external_id as string | null) ?? null,
       title: (row.title as string | null) ?? null,
     })),
-    tags: tags.map((row) => ({
-      id: row.id as string,
-      complex_id: row.complex_id as string,
-      name: row.name as string,
-    })),
+    tags: [...existingTags, ...newTags],
     residents: residents.filter((resident) => resident.complex_id === scopedComplexId),
   }));
 
@@ -4180,7 +4200,14 @@ async function resolveFilesImport(
           : t(dict.superAdmin.fileComplexMismatch, { name: failure.value }),
   }));
 
-  return { items: resolved.items, failures };
+  // A tag only a skipped row names isn't created.
+  const usedTagIds = new Set(resolved.items.flatMap((item) => item.tagIds));
+
+  return {
+    items: resolved.items,
+    failures,
+    newTags: newTags.filter((tag) => usedTagIds.has(tag.id)),
+  };
 }
 
 /**
@@ -4243,7 +4270,7 @@ export async function importFilesAction(
 
   // One transaction per batch: a single round trip to the database instead
   // of one per row, which matters a lot on a slow connection.
-  const queries = resolved.items.map((item) =>
+  const seriesQueries = resolved.items.map((item) =>
     item.action === "update"
       ? sql`
           UPDATE file_series
@@ -4268,6 +4295,16 @@ export async function importFilesAction(
           )
         `,
   );
+
+  const queries = [
+    ...resolvedImport.newTags.map(
+      (tag) => sql`
+        INSERT INTO file_tags (id, complex_id, name, color)
+        VALUES (${tag.id}, ${tag.complex_id}, ${tag.name}, ${tag.color})
+      `,
+    ),
+    ...seriesQueries,
+  ];
 
   // The documents file knows "תוקף", the attachments file doesn't — so an end
   // date like "29/9/22" that step 3 stored as 2022 gets its century fixed here
