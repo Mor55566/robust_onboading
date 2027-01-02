@@ -1652,6 +1652,91 @@ export async function previewTaskImportAction(
   return { existing: rows.map((row) => String(row.call_number)) };
 }
 
+/** Creates the categories the rows name that the complex doesn't have yet. */
+async function saveTaskCategories(
+  complexId: string,
+  rows: Pick<TaskImportRow, "rowNumber" | "category" | "subcategory">[],
+  existingRows: Record<string, unknown>[],
+) {
+  const plan = planTaskCategories({
+    rows,
+    existing: existingRows.map((row) => ({
+      id: row.id as string,
+      name: row.name as string,
+      parentId: (row.parent_category_id as string | null) ?? null,
+    })),
+    newId: () => crypto.randomUUID(),
+  });
+  // A planned id that lost a race / hit a unique constraint -> the stored one.
+  const storedCategoryIds = new Map<string, string>();
+  const storedCategoryId = (id: string) => storedCategoryIds.get(id) ?? id;
+
+  for (const category of plan.create) {
+    const parentId = category.parentId ? storedCategoryId(category.parentId) : null;
+    try {
+      await sql`
+        INSERT INTO task_categories (id, name, complex_id, parent_category_id)
+        VALUES (${category.id}, ${category.name}, ${complexId}, ${parentId})
+      `;
+    } catch (error) {
+      const existing = await sql`
+        SELECT id FROM task_categories
+        WHERE name = ${category.name} AND complex_id = ${complexId}
+        LIMIT 1
+      `;
+      if (!existing[0]?.id) throw error;
+      storedCategoryIds.set(category.id, existing[0].id as string);
+    }
+  }
+  for (const move of plan.reparent) {
+    await sql`
+      UPDATE task_categories
+      SET parent_category_id = ${storedCategoryId(move.parentId)}
+      WHERE id = ${move.id} AND complex_id = ${complexId}
+    `;
+  }
+
+  return { categoryIdByRow: plan.categoryIdByRow, storedCategoryId };
+}
+
+/**
+ * Runs once before a ticket upload's batches: the category tree is planned from
+ * the whole file, so parallel batches only find categories, never create them.
+ */
+export async function prepareTaskCategoriesAction(
+  complexId: string,
+  rows: Pick<
+    TaskImportRow,
+    "rowNumber" | "building" | "callNumber" | "category" | "subcategory"
+  >[],
+): Promise<{ error?: string }> {
+  const [user, dict] = await Promise.all([requireUser(), getDictionary()]);
+  if (user.role !== "super_admin") {
+    return { error: dict.errors.unauthorized };
+  }
+  const scopedComplexId = await resolveImportComplexId(complexId);
+  if (!scopedComplexId) return { error: dict.admin.complexNotFound };
+
+  const [buildings, categories] = await Promise.all([
+    sql`SELECT id, name FROM buildings WHERE complex_id = ${scopedComplexId}`,
+    sql`SELECT id, name, parent_category_id FROM task_categories WHERE complex_id = ${scopedComplexId}`,
+  ]);
+  // Rows the import will reject must not leave categories behind.
+  const unknownBuildings = findUnknownBuildingNames(
+    rows.map((row) => row.building),
+    buildings.map((row) => ({ id: row.id as string, name: row.name as string })),
+  );
+  await saveTaskCategories(
+    scopedComplexId,
+    rows.filter(
+      (row) =>
+        !unknownBuildings.has(row.building) && /^\d*$/.test(row.callNumber.trim()),
+    ),
+    categories,
+  );
+  return {};
+}
+
 /**
  * Imports one batch of ticket rows. A row that fails (an image that can't be
  * copied, a DB error) is reported in `failures` and the rest still import;
@@ -1864,43 +1949,11 @@ export async function importTasksAction(
     };
   }
 
-  const categoryPlan = planTaskCategories({
-    rows: uploadableRows,
-    existing: categories.map((row) => ({
-      id: row.id as string,
-      name: row.name as string,
-      parentId: (row.parent_category_id as string | null) ?? null,
-    })),
-    newId: () => crypto.randomUUID(),
-  });
-  // A planned id that lost a race / hit a unique constraint -> the stored one.
-  const storedCategoryIds = new Map<string, string>();
-  const storedCategoryId = (id: string) => storedCategoryIds.get(id) ?? id;
-
-  for (const category of categoryPlan.create) {
-    const parentId = category.parentId ? storedCategoryId(category.parentId) : null;
-    try {
-      await sql`
-        INSERT INTO task_categories (id, name, complex_id, parent_category_id)
-        VALUES (${category.id}, ${category.name}, ${scopedComplexId}, ${parentId})
-      `;
-    } catch (error) {
-      const existing = await sql`
-        SELECT id FROM task_categories
-        WHERE name = ${category.name} AND complex_id = ${scopedComplexId}
-        LIMIT 1
-      `;
-      if (!existing[0]?.id) throw error;
-      storedCategoryIds.set(category.id, existing[0].id as string);
-    }
-  }
-  for (const move of categoryPlan.reparent) {
-    await sql`
-      UPDATE task_categories
-      SET parent_category_id = ${storedCategoryId(move.parentId)}
-      WHERE id = ${move.id} AND complex_id = ${scopedComplexId}
-    `;
-  }
+  const { categoryIdByRow, storedCategoryId } = await saveTaskCategories(
+    scopedComplexId,
+    uploadableRows,
+    categories,
+  );
 
   const existingByCallNumber = new Map<string, string>();
   const sourceAttachmentByUrl = new Map<string, SourceAttachmentMeta>();
@@ -2075,7 +2128,7 @@ export async function importTasksAction(
       settled = await uploadUrlsToS3Settled(
         missingSourceUrls,
         { complexId: scopedComplexId, ownerId: "imported", area: "tasks" },
-        { concurrency: 8 },
+        { concurrency: 4 },
       );
     } catch (error) {
       if (error instanceof S3ConfigError) {
@@ -2215,7 +2268,7 @@ export async function importTasksAction(
       ? (existingByCallNumber.get(row.callNumber.trim()) ?? null)
       : null;
 
-    const plannedCategoryId = categoryPlan.categoryIdByRow.get(row.rowNumber);
+    const plannedCategoryId = categoryIdByRow.get(row.rowNumber);
     const categoryId = plannedCategoryId ? storedCategoryId(plannedCategoryId) : null;
 
     const taskId = existingTaskId ?? crypto.randomUUID();
@@ -3572,6 +3625,7 @@ export async function importMissionHistoryAction(
       FROM task_attachment_sources tas
       INNER JOIN task_attachments ta ON ta.id = tas.task_attachment_id
       WHERE tas.source_system = ${MISSION_HISTORY_ATTACHMENT_SOURCE_SYSTEM}
+        AND tas.source_storage_url = ANY(${allImageUrls}::text[])
     `;
     for (const row of existingSourceRows) {
       sourceAttachmentByUrl.set(row.source_storage_url as string, {
@@ -3589,7 +3643,7 @@ export async function importMissionHistoryAction(
         settled = await uploadUrlsToS3Settled(
           missingUrls,
           { complexId: scopedComplexId, ownerId: "imported", area: "tasks" },
-          { concurrency: 8 },
+          { concurrency: 4 },
         );
       } catch (error) {
         if (error instanceof S3ConfigError) {
@@ -3699,7 +3753,7 @@ export async function importMissionHistoryAction(
   let created = 0;
   let updated = 0;
   let skipped = 0;
-  const CHUNK = 40;
+  const CHUNK = 150;
 
   function countWritten(row: PendingRow) {
     if (row.action === "create") created += 1;
@@ -3885,7 +3939,8 @@ export async function importMissionHistoryAction(
     await flushPending();
 
     // After the rows exist: missions_cron copies each one's checklists.
-    const SYNC_CONCURRENCY = 4;
+    // Per batch; with several batches in flight this adds up.
+    const SYNC_CONCURRENCY = 1;
     for (let index = 0; index < templateSyncs.length; index += SYNC_CONCURRENCY) {
       const group = templateSyncs.slice(index, index + SYNC_CONCURRENCY);
       const results = await Promise.all(

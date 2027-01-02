@@ -8,10 +8,12 @@ import {
   getDeletableTicketsAction,
   importAutomationsAction,
   previewAutomationImportAction,
-  importTasksAction,
+  prepareTaskCategoriesAction,
   previewTaskImportAction,
   type DeletableTicket,
 } from "@/app/actions/super-admin";
+import { postImportBatch, runInParallel } from "@/lib/import-client";
+import { useRouter } from "next/navigation";
 import { CategoriesUploadPanels } from "@/components/categories-upload-panels";
 import { useComplexContext } from "@/components/complex-context";
 import {
@@ -53,6 +55,7 @@ import {
 export function SuperAdminPanels({ dict }: { dict: Dictionary }) {
   const { complexId, uploadStatus, refreshUploadStatus } =
     useComplexContext();
+  const router = useRouter();
   const [uploadOpen, setUploadOpen] = useState(false);
   const [automationsUploadOpen, setAutomationsUploadOpen] = useState(false);
   const [automationsGuideOpen, setAutomationsGuideOpen] = useState(false);
@@ -117,9 +120,6 @@ export function SuperAdminPanels({ dict }: { dict: Dictionary }) {
     reportProgress(0);
 
     const BATCH_SIZE = 40;
-    // Batches in flight at once. Each request spends most of its time
-    // waiting on the DB / Cloudinary, so a few in parallel finish much sooner.
-    const CONCURRENCY = 3;
     let created = 0;
     let updated = 0;
     let unchanged = 0;
@@ -139,23 +139,31 @@ export function SuperAdminPanels({ dict }: { dict: Dictionary }) {
       if (group) group.push(row);
       else groups.set(key, [row]);
     }
-    const batches: TaskImportRow[][] = [];
-    let current: TaskImportRow[] = [];
-    for (const group of groups.values()) {
-      if (current.length > 0 && current.length + group.length > BATCH_SIZE) {
-        batches.push(current);
-        current = [];
+    function toBatches(rowGroups: TaskImportRow[][]) {
+      const batches: TaskImportRow[][] = [];
+      let current: TaskImportRow[] = [];
+      for (const group of rowGroups) {
+        if (current.length > 0 && current.length + group.length > BATCH_SIZE) {
+          batches.push(current);
+          current = [];
+        }
+        current.push(...group);
       }
-      current.push(...group);
+      if (current.length > 0) batches.push(current);
+      return batches;
     }
-    if (current.length > 0) batches.push(current);
+    // Rows without a call number get an automatic one, so they go last: by then
+    // every number the file names is taken and none can collide with it.
+    const allGroups = [...groups.values()];
+    const numbered = toBatches(allGroups.filter((group) => group[0]!.callNumber.trim()));
+    const unnumbered = toBatches(allGroups.filter((group) => !group[0]!.callNumber.trim()));
 
     // One bad row (or batch) must not stop the other rows: collect failures
     // and report them all at the end.
     async function runBatch(batch: TaskImportRow[]) {
       let batchError: string | null = null;
       try {
-        const result = await importTasksAction(complexId, batch);
+        const result = await postImportBatch("tasks", complexId, batch);
         created += result.created ?? 0;
         updated += result.updated ?? 0;
         unchanged += result.unchanged ?? 0;
@@ -191,18 +199,27 @@ export function SuperAdminPanels({ dict }: { dict: Dictionary }) {
       });
     }
 
-    let nextBatch = 0;
-    await Promise.all(
-      Array.from({ length: Math.min(CONCURRENCY, batches.length) }, async () => {
-        while (nextBatch < batches.length) {
-          const batch = batches[nextBatch]!;
-          nextBatch += 1;
-          await runBatch(batch);
-        }
-      }),
-    );
+    try {
+      const prepared = await prepareTaskCategoriesAction(
+        complexId,
+        rows.map(({ rowNumber, building, callNumber, category, subcategory }) => ({
+          rowNumber,
+          building,
+          callNumber,
+          category,
+          subcategory,
+        })),
+      );
+      if (prepared.error) return { error: prepared.error };
+    } catch (error) {
+      console.error("Preparing ticket categories failed", error);
+      return { error: dict.admin.uploadImportFailed };
+    }
+    await runInParallel(numbered, runBatch);
+    await runInParallel(unnumbered, runBatch);
 
     void refreshUploadStatus();
+    router.refresh();
 
     if (failures.length > 0) {
       failures.sort((a, b) => a.rowNumber - b.rowNumber);

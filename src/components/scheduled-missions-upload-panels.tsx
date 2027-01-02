@@ -7,10 +7,12 @@ import {
   getDeletableMissionsAction,
   type DeletableMission,
   importMissionDescriptionsAction,
-  importMissionHistoryAction,
   importScheduledMissionsAction,
   previewMissionHistoryImportAction,
 } from "@/app/actions/super-admin";
+import type { importMissionHistoryAction } from "@/app/actions/super-admin";
+import { postImportBatch, runInParallel } from "@/lib/import-client";
+import { useRouter } from "next/navigation";
 import { useComplexContext } from "@/components/complex-context";
 import {
   DataUploadModal,
@@ -55,6 +57,7 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
     uploadStatus,
     refreshUploadStatus,
   } = useComplexContext();
+  const router = useRouter();
   const [uploadOpen, setUploadOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [pauseAll, setPauseAll] = useState(false);
@@ -288,38 +291,72 @@ export function ScheduledMissionsUploadPanels({ dict }: { dict: Dictionary }) {
     const total = rows.length;
     reportProgress(0, { done: 0, total });
 
+    // Rows sharing an id stay in one batch, so two parallel batches never
+    // both try to create the same mission.
+    const groups = new Map<string, MissionHistoryImportRow[]>();
+    for (const row of rows) {
+      const key = row.externalId.trim() || `row:${row.rowNumber}`;
+      const group = groups.get(key);
+      if (group) group.push(row);
+      else groups.set(key, [row]);
+    }
     const BATCH_SIZE = 10;
+    const batches: MissionHistoryImportRow[][] = [];
+    let current: MissionHistoryImportRow[] = [];
+    for (const group of groups.values()) {
+      if (current.length > 0 && current.length + group.length > BATCH_SIZE) {
+        batches.push(current);
+        current = [];
+      }
+      current.push(...group);
+    }
+    if (current.length > 0) batches.push(current);
+
     let created = 0;
     let updated = 0;
     let skipped = 0;
     let done = 0;
     const failures: ImportFailure[] = [];
+    const batchErrors: ImportFailure[] = [];
 
-    for (let offset = 0; offset < rows.length; offset += BATCH_SIZE) {
-      const batch = rows.slice(offset, offset + BATCH_SIZE);
-      const result = await importMissionHistoryAction(complexId, batch);
+    await runInParallel(batches, async (batch) => {
+      // A batch that stopped (e.g. the database dropped) ends the import:
+      // the ones already running finish, no new ones start.
+      if (batchErrors.length > 0) return;
+      let result: Awaited<ReturnType<typeof importMissionHistoryAction>>;
+      try {
+        result = await postImportBatch("mission-history", complexId, batch);
+      } catch (error) {
+        console.error("Mission history import batch failed", error);
+        result = {
+          error:
+            error instanceof Error && error.message
+              ? `${dict.admin.uploadImportFailed} (${error.message})`
+              : dict.admin.uploadImportFailed,
+        };
+      }
       created += result.created ?? 0;
       updated += result.updated ?? 0;
       skipped += result.skipped ?? 0;
       failures.push(...(result.failures ?? []));
       if (result.error) {
-        // The whole batch stopped (e.g. the database dropped): name its rows
-        // so it's clear where the import got to.
+        // Name the batch's rows so it's clear what didn't get in.
         const range = t(dict.admin.uploadFailureRow, {
           row: `${batch[0]!.rowNumber}–${batch[batch.length - 1]!.rowNumber}`,
         });
-        if (failures.length === 0 && created + updated === 0) {
-          return { error: `${range}: ${result.error}` };
-        }
-        failures.push({ rowNumber: batch[0]!.rowNumber, label: range, error: result.error });
-        break;
+        batchErrors.push({ rowNumber: batch[0]!.rowNumber, label: range, error: result.error });
+        return;
       }
-
-      done = Math.min(offset + batch.length, total);
+      done += batch.length;
       reportProgress((done / total) * 100, { done, total });
-    }
+    });
 
     void refreshUploadStatus();
+    router.refresh();
+    if (batchErrors.length > 0 && failures.length === 0 && created + updated === 0) {
+      return { error: `${batchErrors[0]!.label}: ${batchErrors[0]!.error}` };
+    }
+    failures.push(...batchErrors);
     if (failures.length > 0) {
       failures.sort((a, b) => a.rowNumber - b.rowNumber);
       return { failures, succeeded: created + updated };
